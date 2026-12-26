@@ -2,6 +2,8 @@
 
 A 2-player crossword tile game for phones, made with AI. Play the computer, pass one phone between two people, or play a friend online.
 
+Live page: https://ravinsp.github.io/makewords/
+
 ## Running locally
 
 There is no build step and no dependencies. Open `index.html` in a browser, or serve the folder:
