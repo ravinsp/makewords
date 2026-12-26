@@ -1,0 +1,61 @@
+# CLAUDE.md
+
+Makewords is a 2-player crossword tile game for phones: against the computer, two players on one phone, or online. It is a sibling of [Viral Duel](https://github.com/ravinsp/virus-game) and follows its style and architecture. [README.md](README.md) has the rules, every script section, every field of the state `S`, and the word list format.
+
+## Hard limits
+
+- Everything ships in one file, `index.html`: plain JavaScript, no framework, no build step, no dependencies to install. The only outside resources are the Baloo 2 font and, for online play, Trystero from jsDelivr (pinned version).
+- Mobile first: the whole game screen must fit without scrolling from 360x560 up. Light mode only.
+- Never use the name Scrabble or its branding in the game.
+
+## Working with index.html
+
+**The word list is a single 350 KB line near the end of the file** (inside `<script id="dict">`). Don't print it:
+
+- Read the file in ranges and stop before that line.
+- Cut long lines when searching: `grep -n 'doMove' index.html | cut -c1-200`
+- Change the file with small edits. Never rewrite it whole.
+
+Find your way with the section marks: `grep -n '^// ----\|^/\* ----' index.html`
+
+## Commands
+
+```sh
+python -m http.server 8000   # then open http://localhost:8000
+```
+
+Syntax check:
+
+```sh
+node -e "const h=require('fs').readFileSync('index.html','utf8');new Function(h.split('<script>')[1].split('</script>')[0]);console.log('syntax ok')"
+```
+
+There is no test suite in the repo. Check changes in a browser at phone size with touch, for example 360x640 and 390x844. `S` and all functions are global, so you can set up any situation from the console.
+
+## How it works
+
+- `S` holds the whole game and the current screen. Change it, then call `render()`, which also saves the game.
+- `SCREENS[name]()` returns the HTML of a full-screen page. The game itself (`play` and `ai` screens) is drawn by `renderGame()`. The `ai` screen means the other side is playing: the computer or the online rival.
+- Tappable elements carry `data-a="name"`, which runs `ACT[name](element)`.
+- Every move by every player goes through `doMove()`. It returns `''`, or the reason the move was refused.
+- `checkPlay()` holds the placing and scoring rules and changes nothing.
+
+## Easy to break
+
+- **`rnd()` is only for the bag.** Online, both phones draw from the same seed. Any extra call makes the two games drift apart, so use `Math.random()` for everything else.
+- **Don't reorder `pl.rack` in online games.** The order on screen is kept apart, in `S.order`.
+- **After every `await`, check that the game is still the same** (`S===g`) before touching it. The player may have left.
+- **The board is patched, not rebuilt.** Replacing its elements would kill a drag in progress.
+- **Messages from the online rival aren't trusted.** They go through `cleanMsg()`, and nothing from them reaches `innerHTML` unchecked.
+- **A reload must not send `bye`.** Only a deliberate exit ends an online game.
+- **Changing the saved data?** Raise `SAVE_VER` (local games) or the `v` in `netSave()` and `loadNet()` (online games).
+- **Changing the rules, the word list or the online messages?** Two phones with different versions can't play each other, so change `APP_ID` too.
+- **The computer plays fair.** It must not look at the rival's rack or the order of the bag, and never plays words flagged `3` (offensive).
+
+## Style
+
+- Compact code like the rest of the file, in sections marked `// ---- Name ----`.
+- Comments are short and simple, readable at a glance. Say why, not what.
+- Text in the game: plain, friendly, short, sentence case, curly apostrophes (’).
+- Colors only through the CSS variables on `:root`. Respect `prefers-reduced-motion`.
+- Update README.md when a section, a state field or a rule changes.
