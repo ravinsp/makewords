@@ -233,9 +233,27 @@ async function loadDict(){
   for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
   unpackDict(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
 }
+const dictErr=()=>DICT.failed?'The word list didn’t load. Try a newer browser.':'The word list is still loading. Try again in a moment.';
 // Follow one letter (0-25) down the tree. Returns 0 if no word goes that way.
 function dictStep(node,l){let k=DICT.child[node];while(k&&DICT.letter[k]!==l)k=DICT.next[k];return k}
 function isWord(w){let n=0;for(let i=0;i<w.length;i++){n=dictStep(n,w.charCodeAt(i)-65);if(!n)return false}return DICT.end[n]>0}
+// Pick a random word these letters can spell ('?' = blank), other than skip. Returns {w, as: letters the blanks stand for} or null.
+// Common words first, rare ones only if there are none, offensive ones never.
+function randomWord(letters,skip=''){
+  const cnt=Array(27).fill(0),common=[],rare=[];
+  for(const l of letters)cnt[l==='?'?26:l.charCodeAt(0)-65]++;
+  (function grow(node,w,as){
+    const e=DICT.end[node];
+    if(w!==skip&&e>0&&e<4)(e>1?common:rare).push({w,as});
+    for(let k=DICT.child[node];k;k=DICT.next[k]){
+      const l=DICT.letter[k],c=String.fromCharCode(65+l),use=cnt[l]?l:26; // a blank only stands in for a missing letter
+      if(!cnt[use])continue;
+      cnt[use]--;grow(k,w+c,use===26?as+c:as);cnt[use]++;
+    }
+  })(0,'','');
+  const pool=common.length?common:rare;
+  return pool[Math.random()*pool.length|0]||null;
+}
 
 // ---- Rules ----
 // Check a play and work out its score, without changing anything.
@@ -271,7 +289,7 @@ function checkPlay(board,tiles){
     return {w:cells.map(p=>at(p).l).join(''),cells,score:sum*mult};
   });
   const bingo=tiles.length===RACK,score=words.reduce((s,x)=>s+x.score,0)+(bingo?BINGO:0);
-  if(!DICT.ok)return {ok:false,err:DICT.failed?'The word list didn’t load. Try a newer browser.':'The word list is still loading. Try again in a moment.',words,score,bingo};
+  if(!DICT.ok)return {ok:false,err:dictErr(),words,score,bingo};
   const no=[...new Set(words.filter(x=>!isWord(x.w)).map(x=>x.w))];
   return {ok:!no.length,err:no.length?`${no.join(' and ')} ${no.length>1?'aren’t':'isn’t'} in the word list.`:'',words,score,bingo};
 }
@@ -343,7 +361,7 @@ const me=()=>S.pl[S.cur],opp=()=>S.pl[1-S.cur];
 const LEVELS={easy:['Easy','Short, everyday words'],normal:['Normal','Common words, decent scores'],hard:['Hard','Every word, best score it can find']};
 function blankGame(){
   return {ai:false,online:false,level:'normal',seat:0,gid:0,rs:null,bag:[],board:Array(SIZE*SIZE).fill(null),pl:[{rack:[],score:0},{rack:[],score:0}],
-    cur:0,first:0,turn:0,zeros:0,last:null,best:null,moves:[],log:'',put:[],sel:null,mode:null,dsel:new Set(),msg:''};
+    cur:0,first:0,turn:0,zeros:0,last:null,best:null,moves:[],log:'',put:[],sel:null,mode:null,dsel:new Set(),msg:'',hint:null};
 }
 function buildBag(){
   const b=[];
@@ -415,7 +433,7 @@ function endTurn(){
   if(S.ai&&S.screen==='ai')startAi();
 }
 // Forget the unfinished parts of a turn: placed tiles, selection, swap mode
-function clearTurn(){S.put=[];S.sel=null;S.mode=null;S.dsel.clear();S.msg='';S.ask=null}
+function clearTurn(){S.put=[];S.sel=null;S.mode=null;S.dsel.clear();S.msg='';S.hint=null;S.ask=null}
 function endGame(){
   const before=S.pl.map(p=>p.score),left=S.pl.map(p=>rackPoints(p.rack));
   // Each player loses the points left on their rack; going out also earns the rival's
@@ -472,7 +490,7 @@ const SCREENS={
     <li>Place tiles in one straight line. Every word they make, across and down, must be in the word list. If one isn’t, change it and try again.</li>
     <li>Add up the letter points of every word you make. Bonus squares count only on the turn you cover them, letters first, then words.</li>
     <li>Use all 7 tiles in one turn for 50 extra points.</li>
-    <li>A blank tile can be any letter. It scores 0.</li>
+    <li>A blank tile can be any letter. It scores 0 and shows with a ring around the letter.</li>
     <li>Instead of playing, you can swap tiles (while the bag has 7 or more) or pass.</li>
     <li>The game ends when the bag is empty and a player has no tiles left, or after six turns in a row without points. You lose the points left on your rack. If your rival went out, they gain them.</li></ol>
     <button data-a="back">Got it</button></div>`,
@@ -652,6 +670,7 @@ function drawHint(mine){
   else if(!mine){main=`${P(S.cur)} is thinking…`;note=S.log}
   else if(S.mode==='swap'){main='Tap the tiles you want to swap.';note=ends?'Swapping now ends the game.':'Swapping uses up your turn.'}
   else if(S.mode==='pass'){main='Skip your turn?';note=ends?'Passing now ends the game.':'You won’t score any points.'}
+  else if(S.hint){const {w,as}=S.hint;main=`Hint: ${w}`;note=as?`Use your blank${as.length>1?'s':''} as ${[...as].join(' and ')}.`:''}
   else if(!S.board.some(Boolean))note='Cover the star with your first word.';
   UI.hint.className=`hint${S.msg?' bad':mine?'':' wait'}${main.length>70?' long':main.length+note.length>48?' wide':''}`;
   setText(UI.hint.children[0],note);setText(UI.hint.children[1],main);
@@ -662,7 +681,7 @@ function drawActions(mine){
   // In both of these, Cancel sits where the finger just was, so a double tap can't confirm
   if(mine&&S.mode==='swap')html=b('swapGo',n?`Swap ${n}`:'Swap','',n?'':'disabled')+b('unmode','Cancel');
   else if(mine&&S.mode==='pass')html=b('passGo','Pass turn','')+b('unmode','Cancel');
-  else html=b('play','Play','play',mine&&S.put.length?'':'disabled')+(S.put.length?b('recall','Recall'):b('shuffle','Shuffle'))+b('swap','Swap','ghost',off||(canSwap()?'':'aria-disabled="true"'))+b('pass','Pass','ghost',off);
+  else html=b('play','Play','play',mine&&S.put.length?'':'disabled')+(S.put.length?b('recall','Recall'):b('hint','Hint','ghost',off))+b('swap','Swap','ghost',off||(canSwap()?'':'aria-disabled="true"'))+b('pass','Pass','ghost',off);
   if(UI.keys.get(UI.acts)===html)return;
   const f=UI.acts.contains(document.activeElement)?document.activeElement.dataset.a:null;
   UI.keys.set(UI.acts,html);UI.acts.innerHTML=html;
@@ -732,11 +751,13 @@ Object.assign(ACT,{
     const err=doMove({k:'play',tiles:S.put.map(t=>({...t}))});
     if(err){S.msg=err;render();shake()}
   },
-  shuffle(){
-    if(!boardShown()||dragging())return;
-    const old=rackOrder(),ids=[...old];
-    for(let i=0;i<9&&ids.length>1&&ids.every((id,k)=>id===old[k]);i++)mix(ids,Math.random);
-    setOrder(ids);render();
+  // A word from the rack alone. It may not fit on the board.
+  hint(){
+    if(!canPlace())return;
+    if(!DICT.ok){S.msg=dictErr();render();return shake()}
+    const h=randomWord(me().rack.map(t=>t.l),S.hint?S.hint.w:'')||S.hint; // the same word again if it is the only one
+    S.hint=h;S.msg=h?'':'Your tiles don’t spell any word on their own.';render();
+    if(!h)shake();
   },
   recall(){if(!canPlace())return;S.put=[];S.sel=null;S.msg='';render()},
   swap(){

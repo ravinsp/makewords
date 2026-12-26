@@ -23,6 +23,7 @@ It needs a browser from 2023 or later (iOS 16.4+), because the word list is unpa
 - 100 tiles, 7 on each rack, on a 15x15 board with double and triple letter and word squares.
 - Every word made in a turn must be in the word list. If one isn't, the play is refused and the player tries again; there is no lost turn.
 - Using all 7 tiles in one turn earns 50 extra points. Blanks score 0.
+- The Hint button suggests a random word the player's tiles can spell. It doesn't check whether the word fits on the board.
 - Swapping needs at least 7 tiles in the bag.
 - The game ends when the bag is empty and one player has no tiles left, or after six turns in a row without points. Players lose the points left on their rack, and a player who went out gains their rival's. If the scores are level, whoever led before that wins.
 
@@ -64,7 +65,7 @@ The script is plain JavaScript (no framework), split into sections marked with `
 | Section | What it does |
 | --- | --- |
 | **Tiles and board** | Letter points and counts (`LETTERS`) and the bonus squares (`BONUS`). |
-| **Word list** | Unpacks the list into a letter tree (`DICT`) once at start-up. `isWord()` looks a word up. |
+| **Word list** | Unpacks the list into a letter tree (`DICT`) once at start-up. `isWord()` looks a word up, and `randomWord()` picks one for the Hint button. |
 | **Rules** | `checkPlay(board, tiles)` checks a play and returns its words and score without changing anything. |
 | **Win stats** | Win counts per mode, in `localStorage` under `makewordsStats`. Draws aren't counted. |
 | **Saved game** | Games on this device are saved under `makewordsGame` on every `render()` and resume when the page opens again. |
@@ -90,7 +91,7 @@ The script is plain JavaScript (no framework), split into sections marked with `
 | `zeros` | Turns in a row without points. Six ends the game. |
 | `moves` | Every move so far. Online, this and the seed rebuild the whole game. |
 | `last`, `best` | The last word played, and the best scoring one. |
-| `put`, `sel`, `mode`, `dsel`, `ask`, `order`, `msg` | The turn in progress: placed tiles, selected tile, swap or pass mode, tiles picked to swap, blank waiting for a letter, rack order on screen, and feedback. |
+| `put`, `sel`, `mode`, `dsel`, `ask`, `order`, `msg`, `hint` | The turn in progress: placed tiles, selected tile, swap or pass mode, tiles picked to swap, blank waiting for a letter, rack order on screen, feedback, and the suggested word. |
 | `screen`, `prev` | The screen shown, and where Back returns to. |
 | `winner`, `end` | Set when the game is over. `winner` is -1 for a draw. |
 | `why`, `form`, `status`, `found`, `typed`, `err` | Used by the online screens. |
