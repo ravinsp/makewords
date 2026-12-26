@@ -49,8 +49,9 @@ There is no test suite in the repo. Check changes in a browser at phone size wit
 - **Messages from the online rival aren't trusted.** They go through `cleanMsg()`, and nothing from them reaches `innerHTML` unchecked.
 - **A reload must not send `bye`.** Only a deliberate exit ends an online game.
 - **Changing the saved data?** Raise `SAVE_VER` (local games) or the `v` in `netSave()` and `loadNet()` (online games).
-- **Changing the rules, the word list or the online messages?** Two phones with different versions can't play each other, so change `APP_ID` too.
-- **The computer plays fair.** It must not look at the rival's rack or the order of the bag, and never plays words flagged `3` (offensive).
+- **No app versions.** Assume everyone is on the latest version. Don’t change `APP_ID` or add code to support older versions when the rules, the word list or the online messages change.
+- **The computer plays fair.** It must not look at the rival's rack or the order of the bag.
+- **One word list for everyone.** Players, the computer and hints all use the same words. If a word isn’t fit for one of them, take it out of the list; don’t flag it or filter it in code. The list must suit an 8 year old.
 
 ## Style
 

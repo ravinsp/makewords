@@ -102,15 +102,17 @@ A move is `{k:'play', tiles:[{id,pos,l,blank}]}`, `{k:'swap', ids:[…]}` or `{k
 
 ## Word list
 
-About 170,000 words of 2 to 15 letters:
+About 167,000 words of 2 to 15 letters:
 
 - [ENABLE](https://github.com/dolph/enable), a public domain word list.
 - About 1,300 common words ENABLE lacks, including British and Canadian spellings, from [SCOWL](http://wordlist.aspell.net/) by way of the `wordlist-english` package. Its license is below.
 - A few short words players expect, such as QI and ZA.
 
+The list is meant to suit children from about 8 up. About 2,700 words were taken out: words about sex, sexuality and adult relationships, swearing, slurs, drugs, smoking and drunkenness, and graphic violence. Players, the computer and hints all use this same list.
+
 It is not an official tournament list, so some words will differ.
 
-The `<script id="dict">` line is base64 of a gzipped text. In the text, each word is a capital letter saying how many letters it shares with the word before it (`A` = 0, `B` = 1…), then the remaining letters, then sometimes a digit: `1` very common, `2` common, `3` never played by the computer (offensive words). Words are in alphabetical order. The computer's levels use these digits; people can play any word in the list.
+The `<script id="dict">` line is base64 of a gzipped text. In the text, each word is a capital letter saying how many letters it shares with the word before it (`A` = 0, `B` = 1…), then the remaining letters, then sometimes a digit: `1` very common, `2` common, none for rare. `1` and `2` come from the `wordlist-english` levels: up to 35, and 40 to 55. Words are in alphabetical order. The computer's levels use these digits; people can play any word in the list.
 
 ### SCOWL license
 
