@@ -12,7 +12,7 @@
 /* ---- Colors ---- */
 /* --glow = last-played word, --new = tiles placed this turn, --tw/dw/tl/dl = bonus squares */
 :root{--bg:#DCEAF8;--ink:#14302E;--muted:#48607A;--panel:#FFFFFF;--line:#B4CDE6;--accent:#2456B8;--online:#6A3FB0;--glow:#FFB300;
---tile:#FFFFFF;--tile-ink:#14302E;--tile-edge:#6F8F87;--new:#173A82;--new-ink:#FFFFFF;
+--tile:#FFFFFF;--tile-ink:#14302E;--tile-edge:#6F8F87;--new:#1E7A3C;--new-ink:#FFFFFF;
 --tw:#B8430C;--dw:#FFC9A0;--tl:#1B62A5;--dl:#9FCDF2;--board:#A3BDB5;--cell:#D3E3DC;--red:#BD2A31;
 color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 *,*::before,*::after{box-sizing:border-box}
@@ -52,7 +52,7 @@ button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--glow);outl
 .rt sub{position:absolute;right:calc(var(--t)*.11);bottom:calc(var(--t)*.13);font-size:calc(var(--t)*.26);line-height:1;font-weight:700}
 .rt.ten{padding-right:calc(var(--t)*.24)} /* Q and Z: room for the two-digit 10 */
 .rt.ten sub{right:calc(var(--t)*.07);letter-spacing:-.5px}
-.rt.new{background:var(--new);color:var(--new-ink);box-shadow:0 0 0 2px var(--accent),0 5px 8px rgba(20,30,40,.3)}
+.rt.new{background:var(--new);color:var(--new-ink);box-shadow:0 0 0 2px var(--new-ink),0 5px 8px rgba(20,30,40,.3)}
 .logo{display:flex;gap:6px;margin-bottom:20px}
 .logo .new{transform:translateY(-6px) rotate(7deg);margin-left:4px}
 
@@ -80,21 +80,29 @@ button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--glow);outl
 
 /* ---- Game screen ---- */
 /* --c = size of one board square, --t = rack tile width. Everything on this screen scales with them.
-   The board is as wide as the screen; on short screens the height left over decides (226px = the other rows). */
+   The board is as wide as the screen; on short screens the height left over decides (188px = the other rows). */
 :root{--vh:100vh;--w:min(100vw,520px);--H:calc(var(--vh) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
 --t:max(30px,min(54px,(var(--w) - 46px)/7,var(--H)*.077));
---c:max(13px,min((var(--w) - 32px)/15,(var(--H) - 226px - var(--t)*1.09)/15));--p:calc(var(--c) + 1px);
+--c:max(13px,min((var(--w) - 32px)/15,(var(--H) - 188px - var(--t)*1.09)/15));--p:calc(var(--c) + 1px);
 -webkit-text-size-adjust:100%;text-size-adjust:100%}
 @supports (height:100dvh){:root{--vh:100dvh}} /* dvh: height without the browser bars */
 body:has(.game){overscroll-behavior:none}
 .game{height:var(--H);display:flex;flex-direction:column;padding:8px 6px;touch-action:manipulation;-webkit-touch-callout:none}
-.bar{flex:none;display:flex;align-items:center;gap:8px;height:38px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:0 12px;font-weight:700;font-size:16px;line-height:1.1}
-.bar b{margin-left:auto;font-size:26px;font-weight:800}
-.bar small{font-size:13px;font-weight:500;color:var(--muted)}
-.bar.turn{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.row{flex:none;display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.row.mine{margin:8px 0 0}
+.bar{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:36px;border-radius:10px;padding:0 12px;font-weight:700;font-size:16px;line-height:1.1}
+.bar.mine{gap:6px;padding:0 9px}
+.bar>span{order:1;margin-left:auto;white-space:nowrap} /* the name sits next to the score */
+.bar>b{order:1;font-size:26px;font-weight:800}
+.bar>small{order:-1;white-space:nowrap;font-size:13px;font-weight:500;color:var(--muted)}
+/* Whose turn: a tinted row. No white box or outline, or it looks like a text field. */
+.bar.turn{background:color-mix(in srgb,var(--accent) 20%,var(--bg))}
+.bar.turn>small{color:var(--ink)}
+.bar.mine>small:empty,.bar.mine.tight>small{display:none}
+.bar.mine.turn>small{background:var(--accent);color:var(--panel);font-weight:700;border-radius:20px;padding:4px 9px 3px}
 
 /* ---- Board ---- */
-.board{position:relative;z-index:1;flex:none;display:grid;grid-template-columns:repeat(15,var(--c));grid-auto-rows:var(--c);gap:1px;padding:3px;margin:8px auto 0;background:var(--board);border-radius:7px}
+.board{position:relative;z-index:1;flex:none;display:grid;grid-template-columns:repeat(15,var(--c));grid-auto-rows:var(--c);gap:1px;padding:3px;margin:auto;background:var(--board);border-radius:7px}
 .board.busy{touch-action:none} /* placed tiles can be dragged, so the page must not scroll */
 .board.pick .cell:not(.tile),.cell.new{cursor:pointer}
 .cell{position:relative;border-radius:calc(var(--c)*.13);background:var(--cell);display:grid;place-items:center;font-size:calc(var(--c)*.39);line-height:1;font-weight:800}
@@ -114,7 +122,7 @@ body:has(.game){overscroll-behavior:none}
 .cell.last{background:var(--glow);color:var(--ink);border-radius:0;box-shadow:0 0 0 1px var(--glow);z-index:1}
 .lastbox{position:absolute;z-index:2;left:calc(1px + var(--p)*var(--x));top:calc(1px + var(--p)*var(--y));width:calc(var(--p)*var(--nx) + 3px);height:calc(var(--p)*var(--ny) + 3px);border:2px solid var(--ink);border-radius:5px;pointer-events:none}
 /* Placed this turn: raised, inverted tile */
-.cell.new{background:var(--new);color:var(--new-ink);box-shadow:0 0 0 1.5px var(--accent),0 3px 5px rgba(20,30,40,.45);z-index:3}
+.cell.new{background:var(--new);color:var(--new-ink);box-shadow:0 0 0 1.5px var(--new-ink),0 3px 5px rgba(20,30,40,.45);z-index:3}
 /* Blank: the letter sits in a ring, no points */
 .cell.blank{padding:0}
 .cell em{font-style:normal;display:grid;place-items:center;width:74%;height:74%;margin-top:calc(var(--c)*-.09);border:1.2px solid currentColor;border-radius:50%;font-size:calc(var(--c)*.54)}
@@ -129,17 +137,17 @@ body:has(.game){overscroll-behavior:none}
 .drop{width:var(--c);height:var(--c);border-radius:calc(var(--c)*.17);background:color-mix(in srgb,var(--accent) 35%,transparent);box-shadow:0 0 0 4px var(--accent),0 0 0 6px var(--panel)}
 .badge[hidden],.drop[hidden],.lastbox[hidden],.ask[hidden]{display:none}
 
-/* ---- Middle row ---- */
-.mid{flex:1;min-height:42px;display:flex;align-items:center;gap:8px;padding:0 6px}
-.pile{font-size:13px;color:var(--muted);line-height:1;text-align:center;min-width:44px}
-.pile b{display:block;font-size:21px;color:var(--ink);font-weight:800}
-.hint{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;text-align:center;font-size:15px;line-height:1.2;font-weight:700;text-wrap:balance}
-.hint small{order:1;font-size:13px;font-weight:500;color:var(--muted)}
+/* ---- Message, exit ---- */
+/* fitHint() sets the font size */
+.hint{flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;line-height:1.1;font-weight:700;text-wrap:balance}
+.hint>*{flex:none;max-width:100%}
+.tight .hint{overflow-wrap:anywhere}
+.hint small{order:1;font-size:max(11px,.9em);font-weight:500;color:var(--muted)}
+.turn .hint small{color:var(--ink)}
 .hint.wait small{order:0} /* what just happened, then who is thinking */
 .hint span:empty,.hint small:empty{display:none}
-.hint.long{font-size:12.5px;line-height:1.1}
-.hint.bad span{display:inline-block;color:#fff;background:var(--red);border-radius:10px;padding:3px 10px}
-@media (max-height:600px) and (orientation:portrait){.mid{gap:4px;padding:0 7px}.hint.wide,.hint.long{font-size:12.5px;line-height:1.1}.hint.long{font-size:11.5px}.hint.wide small{font-size:12px}.hint.bad span{padding:2px 8px}}
+.hint.log{font-weight:500}
+.hint.bad span{color:#fff;background:var(--red);border-radius:8px;padding:2px 6px}
 button.qbtn{flex:0 0 32px;height:32px;padding:0;border-width:1.5px;border-radius:50%;display:grid;place-items:center;position:relative}
 .qbtn::after{content:'';position:absolute;inset:-7px} /* bigger touch area */
 
@@ -153,7 +161,19 @@ button.qbtn{flex:0 0 32px;height:32px;padding:0;border-width:1.5px;border-radius
 .rs.dsel .rt{translate:0 -8px;box-shadow:inset 0 calc(var(--t)*-.085) 0 var(--tile-edge),0 0 0 3px var(--accent),0 6px 8px rgba(20,30,40,.3)}
 .actions{flex:none;display:flex;gap:8px;margin-top:10px;padding:0 4px}
 .actions button{padding:0 6px;height:42px;font-size:15px;line-height:1}
-.actions .play{flex:1.7}
+/* Swap and Pass, Play in the exact center, then Hint */
+.actions:has(.play){display:grid;grid-template-columns:36px 36px minmax(0,1fr) 36px 36px;gap:0}
+.actions .play{margin:0 4px}
+.actions .play+button{grid-column:span 2}
+.actions:has(.play) button{padding:0}
+.actions:has(.play) .ghost{border-color:transparent}
+.actions svg{display:block;margin:auto;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.actions svg .dot{fill:currentColor;stroke:none}
+.actions [data-a=hint] svg{width:30px;height:30px;stroke-width:1.5}
+.actions svg .lit{fill:var(--glow)}
+/* Rarely used, so quieter than the rest */
+.actions [data-a=swap],.actions [data-a=pass]{color:var(--muted)}
+.actions [data-a=swap] svg,.actions [data-a=pass] svg{width:20px;height:20px;stroke-width:1.9}
 .actions [aria-disabled=true]{opacity:.4}
 
 /* ---- Dragged tile and long-press tip ---- */
@@ -173,14 +193,19 @@ button.qbtn{flex:0 0 32px;height:32px;padding:0;border-width:1.5px;border-radius
 .sheet .ghost{margin-top:9px;height:42px}
 
 /* Desktop screens: whole pixels keep the squares even */
-@supports (width:round(down,1px,1px)){@media (max-resolution:1.4dppx){:root{--c:max(13px,round(down,min((var(--w) - 32px)/15,(var(--H) - 226px - var(--t)*1.09)/15),1px))}}}
+@supports (width:round(down,1px,1px)){@media (max-resolution:1.4dppx){:root{--c:max(13px,round(down,min((var(--w) - 32px)/15,(var(--H) - 188px - var(--t)*1.09)/15),1px))}}}
 /* Phone on its side: board on the left, everything else beside it */
 @media (orientation:landscape) and (max-height:540px){
 :root{--c:max(13px,min((var(--H) - 32px)/15,(100vw - 260px)/15));--t:max(26px,min(50px,(100vw - var(--c)*15 - 76px)/7,var(--H)*.14))}
 #app:has(.game){max-width:calc(var(--c)*15 + 460px)}
-.game{display:grid;grid-template:"board top" auto "board mid" 1fr "board you" auto "board rack" auto "board acts" auto/auto minmax(0,1fr);column-gap:10px;padding:6px max(6px,env(safe-area-inset-right,0px)) 6px max(6px,env(safe-area-inset-left,0px))}
-.board{grid-area:board;margin:0;align-self:center}.bar{grid-area:top}.bar.mine{grid-area:you}.mid{grid-area:mid}.rack{grid-area:rack}
-.actions{grid-area:acts;flex-wrap:wrap}.actions .play{flex:1 0 100%}.actions button{height:38px}
+.game{display:grid;grid-template:"board top" auto "board ." 1fr "board you" auto "board rack" auto "board acts" auto/auto minmax(0,1fr);column-gap:10px;padding:6px max(6px,env(safe-area-inset-right,0px)) 6px max(6px,env(safe-area-inset-left,0px))}
+.board{grid-area:board;margin:0;align-self:center}.row{grid-area:top;margin:0}.row.mine{grid-area:you;margin:0}.rack{grid-area:rack}
+@media (max-width:719px){ /* too narrow for one line: the message goes below */
+.bar.mine{height:78px;display:grid;grid-template:"turn name score" 30px "hint hint hint" minmax(0,1fr)/auto 1fr auto;padding:2px 9px}
+.bar.mine>small{grid-area:turn}.bar.mine>span{grid-area:name}.bar.mine>b{grid-area:score}.bar.mine>.hint{grid-area:hint}
+}
+.actions{grid-area:acts}.actions button{height:38px}
+.actions:has(.play){grid-template-columns:repeat(3,1fr);gap:8px}.actions .play{grid-column:1/-1;order:-1;margin:0}.actions .play+button{grid-column:auto}.actions [data-a=unmode]{flex:2.3} /* Cancel covers Swap and Pass, so a double tap can’t confirm */
 .sheet div{grid-template-columns:repeat(9,1fr)}.sheet button{height:42px}
 }
 
@@ -291,7 +316,7 @@ function checkPlay(board,tiles){
   const bingo=tiles.length===RACK,score=words.reduce((s,x)=>s+x.score,0)+(bingo?BINGO:0);
   if(!DICT.ok)return {ok:false,err:dictErr(),words,score,bingo};
   const no=[...new Set(words.filter(x=>!isWord(x.w)).map(x=>x.w))];
-  return {ok:!no.length,err:no.length?`${no.join(' and ')} ${no.length>1?'aren’t':'isn’t'} in the word list.`:'',words,score,bingo};
+  return {ok:!no.length,err:no.length?`${no.join(' and ')} ${no.length>1?'aren’t':'isn’t'} valid.`:'',words,score,bingo};
 }
 
 // ---- Win stats ----
@@ -473,6 +498,11 @@ const ICON={
   robot:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5"/><circle class="dot" cx="12" cy="3.5" r="1.5"/><circle class="dot" cx="9" cy="13" r="1.4"/><circle class="dot" cx="15" cy="13" r="1.4"/><path d="M9.5 16.5h5"/></svg>',
   phone:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2" width="11" height="20" rx="2.5"/><path d="M10.5 18.5h3"/></svg>',
   globe:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>',
+  // Swap: two tiles trading places. Pass: jump over a turn.
+  swap:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M14.5 4H17a3 3 0 0 1 3 3v3M17.5 7.5L20 10l2.5-2.5M9.5 20H7a3 3 0 0 1-3-3v-3M1.5 16.5L4 14l2.5 2.5"/></svg>',
+  pass:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14a9.2 9.2 0 0 1 17.5-2.5M21 5.5v6h-6"/><circle class="dot" cx="12" cy="17.5" r="2.6"/></svg>',
+  recall:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+  hint:'<svg viewBox="0 0 24 24" aria-hidden="true"><path class="lit" d="M9.5 16.2c0-1.3-.6-2-1.3-2.8a5.2 5.2 0 1 1 7.6 0c-.7.8-1.3 1.5-1.3 2.8z"/><path d="M10.3 10l1.7 1.7 1.7-1.7M12 11.7v4.3M9.9 18.8h4.2M10.9 21.3h2.2M12 1v1.2M5.4 3.3l.9.9M18.6 3.3l-.9.9M2.8 9.9h1.4M19.8 9.9h1.4"/></svg>',
 };
 // Big tile, used for the logo, the rack and the best word
 const bigTile=(l,cls='',pts=LETTERS[l][0])=>`<div class="rt ${cls} ${pts>9?'ten':''}">${l==='?'?'':l}${pts?`<sub>${pts}</sub>`:''}</div>`;
@@ -577,13 +607,12 @@ function setOrder(ids){
 }
 
 function buildGame(app){
-  const bar=c=>`<div class="bar ${c}"><span></span><small></small><b></b></div>`;
-  app.innerHTML=`<div class="game">${bar('')}<div class="board" role="group" aria-label="Board">${Array.from(BONUS,(_,p)=>`<div class="cell" data-a="cell" data-p="${p}"></div>`).join('')}<span class="lastbox" hidden></span><div class="over"><span class="drop" hidden></span><span class="badge" hidden></span></div></div>
-  <div class="mid"><div class="pile"><b></b>in bag</div><div class="hint" role="status" aria-live="polite"><small></small><span></span></div><button class="ghost qbtn" data-a="quit" aria-label="Exit game"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  ${bar('mine')}<div class="rack" role="group" aria-label="Your tiles">${'<div class="rs"></div>'.repeat(RACK)}</div><div class="actions"></div>
+  const bar=(c,msg,side)=>`<div class="row ${c}"><div class="bar ${c}"><span></span><small></small><b></b>${msg}</div>${side}</div>`;
+  app.innerHTML=`<div class="game">${bar('','',`<button class="ghost qbtn" data-a="quit" aria-label="Exit game"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`)}<div class="board" role="group" aria-label="Board">${Array.from(BONUS,(_,p)=>`<div class="cell" data-a="cell" data-p="${p}"></div>`).join('')}<span class="lastbox" hidden></span><div class="over"><span class="drop" hidden></span><span class="badge" hidden></span></div></div>
+  ${bar('mine','<div class="hint" role="status" aria-live="polite"><small></small><span></span></div>','')}<div class="rack" role="group" aria-label="Your tiles">${'<div class="rs"></div>'.repeat(RACK)}</div><div class="actions"></div>
   <div class="ask" data-a="noLetter" hidden><div class="sheet" data-a="none" role="dialog" aria-modal="true" aria-label="Pick a letter for the blank" tabindex="-1"><h2>Pick a letter for the blank</h2><div>${[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l=>`<button data-a="letter" data-l="${l}">${l}</button>`).join('')}</div><button class="ghost" data-a="noLetter">Cancel</button></div></div></div>`;
   const root=app.querySelector('.game'),q=s=>root.querySelector(s),all=s=>[...root.querySelectorAll(s)];
-  UI={app,root,board:q('.board'),cells:all('.cell'),slots:all('.rs'),bars:all('.bar'),last:q('.lastbox'),drop:q('.drop'),badge:q('.badge'),over:q('.over'),pile:q('.pile'),hint:q('.hint'),rack:q('.rack'),acts:q('.actions'),ask:q('.ask'),
+  UI={app,root,board:q('.board'),cells:all('.cell'),slots:all('.rs'),bars:all('.bar'),last:q('.lastbox'),drop:q('.drop'),badge:q('.badge'),over:q('.over'),pile:q('.bar small'),hint:q('.hint'),rack:q('.rack'),acts:q('.actions'),ask:q('.ask'),
     keys:new Map(),where:new Map(),roam:CENTER,g:null,who:-1,turn:-1};
   // Claim the touch while dragging. Without this Chrome sees a swipe, and ignores a quick tap right after the drop.
   for(const ev of ['touchmove','touchend'])root.addEventListener(ev,e=>{if((dragging()||dragEnded)&&e.cancelable)e.preventDefault()},{passive:false});
@@ -611,9 +640,8 @@ function renderGame(app){
   UI.bars.forEach((el,k)=>{
     const i=k?v:1-v,turn=S.cur===i,[n,s,b]=el.children;
     el.classList.toggle('turn',turn);setText(n,P(i));setText(b,S.pl[i].score);
-    setText(s,k?(turn?'Your turn':''):plural(S.pl[i].rack.length,'tile'));
+    setText(s,k?(turn?'Your turn':''):`${S.bag.length} in bag`);
   });
-  setText(UI.pile.firstChild,S.bag.length);
 
   // Board
   const where=new Map(),put=new Map(S.put.filter(t=>!held(t.id)).map(t=>[t.pos,t])),last=new Set(S.last?S.last.cells:[]),pick=mine&&S.sel!==null&&!S.ask;
@@ -672,20 +700,38 @@ function drawHint(mine){
   else if(S.mode==='pass'){main='Skip your turn?';note=ends?'Passing now ends the game.':'You won’t score any points.'}
   else if(S.hint){const {w,as}=S.hint;main=`Hint: ${w}`;note=as?`Use your blank${as.length>1?'s':''} as ${[...as].join(' and ')}.`:''}
   else if(!S.board.some(Boolean))note='Cover the star with your first word.';
-  UI.hint.className=`hint${S.msg?' bad':mine?'':' wait'}${main.length>70?' long':main.length+note.length>48?' wide':''}`;
-  setText(UI.hint.children[0],note);setText(UI.hint.children[1],main);
+  const log=main===S.log&&S.turn>0; // the last move: smaller and not bold
+  UI.hint.className=`hint${S.msg?' bad':mine?'':' wait'}${log?' log':''}`;
+  setText(UI.hint.children[0],note);setText(UI.hint.children[1],main);fitHint();
 }
+// Use the biggest text that fits in your bar. If even the smallest doesn't, "Your turn" makes room for it.
+function fitHint(){
+  const h=UI.hint,bar=h.parentNode,key=[bar.textContent,h.className,bar.clientWidth,bar.clientHeight].join('|');
+  if(UI.fit===key)return;
+  UI.fit=key;
+  for(const tight of [false,true]){
+    bar.classList.toggle('tight',tight);
+    for(let px=h.classList.contains('log')?13:15;px>=11.5;px-=.5){
+      h.style.fontSize=px+'px';
+      const [a,b]=h.children;
+      if(a.offsetHeight+b.offsetHeight<=h.clientHeight-4&&h.scrollWidth<=h.clientWidth)return;
+    }
+  }
+}
+addEventListener('resize',()=>{if(boardShown())fitHint()});
+document.fonts.addEventListener('loadingdone',()=>{if(boardShown()){UI.fit='';fitHint()}}); // the real font has other widths
 function drawActions(mine){
   const n=S.dsel.size,b=(a,t,c='ghost',x='')=>`<button class="${c}" data-a="${a}" ${x}>${t}</button>`,off=mine?'':'disabled';
+  const icon=(a,t,x='')=>b(a,ICON[a],'ghost',`aria-label="${t}" title="${t}" ${x}`);
   let html;
   // In both of these, Cancel sits where the finger just was, so a double tap can't confirm
-  if(mine&&S.mode==='swap')html=b('swapGo',n?`Swap ${n}`:'Swap','',n?'':'disabled')+b('unmode','Cancel');
-  else if(mine&&S.mode==='pass')html=b('passGo','Pass turn','')+b('unmode','Cancel');
-  else html=b('play','Play','play',mine&&S.put.length?'':'disabled')+(S.put.length?b('recall','Recall'):b('hint','Hint','ghost',off))+b('swap','Swap','ghost',off||(canSwap()?'':'aria-disabled="true"'))+b('pass','Pass','ghost',off);
+  if(mine&&S.mode==='swap')html=b('unmode','Cancel')+b('swapGo',n?`Swap ${n}`:'Swap','',n?'':'disabled');
+  else if(mine&&S.mode==='pass')html=b('unmode','Cancel')+b('passGo','Pass turn','');
+  else html=icon('swap','Swap',off||(canSwap()?'':'aria-disabled="true"'))+icon('pass','Pass',off)+b('play','Play','play',mine&&S.put.length?'':'disabled')+(S.put.length?icon('recall','Recall'):icon('hint','Hint',off));
   if(UI.keys.get(UI.acts)===html)return;
   const f=UI.acts.contains(document.activeElement)?document.activeElement.dataset.a:null;
   UI.keys.set(UI.acts,html);UI.acts.innerHTML=html;
-  if(f){const on=[...UI.acts.querySelectorAll('button:enabled')],t=on.find(x=>x.dataset.a===f)||on[on.length-1];if(t)t.focus()} // keep keyboard focus
+  if(f){const on=[...UI.acts.querySelectorAll('button:enabled')],t=on.find(x=>x.dataset.a===f)||on.find(x=>x.dataset.a==='unmode')||on[on.length-1];if(t)t.focus()} // keep keyboard focus
 }
 function drawAsk(){
   const open=!!S.ask&&S.screen==='play';
