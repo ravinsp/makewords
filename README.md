@@ -24,6 +24,7 @@ It needs a browser from 2023 or later (iOS 16.4+), because the word list is unpa
 - Every word made in a turn must be in the word list. If one isn't, the play is refused and the player tries again; there is no lost turn.
 - Using all 7 tiles in one turn earns 50 extra points. Blanks score 0.
 - The Hint button suggests a random word the player's tiles can spell. It doesn't check whether the word fits on the board.
+- The Try it button lets a player spell a word with their own tiles, see whether it's in the word list, and read its meaning. It never changes the game, so it also works while the rival plays.
 - Swapping needs at least 7 tiles in the bag.
 - The game ends when the bag is empty and one player has no tiles left, or after six turns in a row without points. Players lose the points left on their rack, and a player who went out gains their rival's. If the scores are level, whoever led before that wins.
 
@@ -77,6 +78,8 @@ The script is plain JavaScript (no framework), split into sections marked with `
 | **Render** | `SCREENS` holds one function per full-screen page. The game itself is drawn by `renderGame()`. |
 | **Input** | Tappable things carry `data-a="name"`, which runs `ACT[name]`. |
 | **Game screen**, **Placing tiles** | Draws the board, rack, score preview and buttons. A word in the message is a link to its meaning (`setHint()`), shown over the game in a bottom sheet. The board is patched, not rebuilt, so a redraw can't interrupt a drag. |
+| **Try a word** | The Try it button's bottom sheet, drawn by `drawTry()`. What is being spelled is kept in `UI.word` and `UI.pick`, not in `S`. |
+| **Keyboard** | Arrow keys on the board and rack, and Escape. |
 | **Rival's move animation**, **Long-press tip**, **Drag and drop** | Flying tiles, the hold-for-info bubble (it also gives the last word’s meaning), and pointer handling. |
 | **Computer player** (several) | `aiMove()` finds every legal play and picks one to suit the level. The numbers that set each level's strength are at the top, with comments. It never looks at your rack or at the order of the bag. |
 | **Online play** | Room names, message checks, the saved online game (`makewordsOnline`), connecting and reconnecting, and the online screens. |
