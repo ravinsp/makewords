@@ -46,12 +46,13 @@ Limits: it's made for casual play between friends. Both browsers hold the full g
 
 ```
 makewords/
-├── index.html    # The whole game: markup, CSS, JavaScript and the word list in one file
+├── index.html    # The whole game: markup, CSS, JavaScript, the word list and the meanings in one file
 ├── favicon.png   # Browser tab and home screen icon
+├── tools/        # Scripts for the word list and the meanings, and the meanings as plain text (not needed to play)
 └── README.md
 ```
 
-The script is plain JavaScript (no framework), split into sections marked with `// ---- Section ----` comments. The packed word list is one very long line at the end of the file; everything you would edit comes before it.
+The script is plain JavaScript (no framework), split into sections marked with `// ---- Section ----` comments. The packed word list and the packed meanings are two very long lines at the end of the file; everything you would edit comes before them.
 
 ### Styles (`<style>`)
 
@@ -66,6 +67,7 @@ The script is plain JavaScript (no framework), split into sections marked with `
 | --- | --- |
 | **Tiles and board** | Letter points and counts (`LETTERS`) and the bonus squares (`BONUS`). |
 | **Word list** | Unpacks the list into a letter tree (`DICT`) once at start-up. `isWord()` looks a word up, and `randomWord()` picks one for the Hint button. |
+| **Word meanings** | Unpacked a second after start-up. `meaningOf()` gives a word’s meaning, or null. `baseWords()` is the endings rule (JUMPED: JUMP). |
 | **Rules** | `checkPlay(board, tiles)` checks a play and returns its words and score without changing anything. |
 | **Win stats** | Win counts per mode, in `localStorage` under `makewordsStats`. Draws aren't counted. |
 | **Saved game** | Games on this device are saved under `makewordsGame` on every `render()` and resume when the page opens again. |
@@ -74,8 +76,8 @@ The script is plain JavaScript (no framework), split into sections marked with `
 | **Computer's turn** | `startAi()` asks for a move, animates it and plays it. |
 | **Render** | `SCREENS` holds one function per full-screen page. The game itself is drawn by `renderGame()`. |
 | **Input** | Tappable things carry `data-a="name"`, which runs `ACT[name]`. |
-| **Game screen**, **Placing tiles** | Draws the board, rack, score preview and buttons. The board is patched, not rebuilt, so a redraw can't interrupt a drag. |
-| **Rival's move animation**, **Long-press tip**, **Drag and drop** | Flying tiles, the hold-for-info bubble, and pointer handling. |
+| **Game screen**, **Placing tiles** | Draws the board, rack, score preview and buttons. A word in the message is a link to its meaning (`setHint()`), shown over the game in a bottom sheet. The board is patched, not rebuilt, so a redraw can't interrupt a drag. |
+| **Rival's move animation**, **Long-press tip**, **Drag and drop** | Flying tiles, the hold-for-info bubble (it also gives the last word’s meaning), and pointer handling. |
 | **Computer player** (several) | `aiMove()` finds every legal play and picks one to suit the level. The numbers that set each level's strength are at the top, with comments. It never looks at your rack or at the order of the bag. |
 | **Online play** | Room names, message checks, the saved online game (`makewordsOnline`), connecting and reconnecting, and the online screens. |
 
@@ -102,7 +104,7 @@ A move is `{k:'play', tiles:[{id,pos,l,blank}]}`, `{k:'swap', ids:[…]}` or `{k
 
 ## Word list
 
-About 167,000 words of 2 to 15 letters:
+About 154,000 words of 2 to 15 letters:
 
 - [ENABLE](https://github.com/dolph/enable), a public domain word list.
 - About 1,300 common words ENABLE lacks, including British and Canadian spellings, from [SCOWL](http://wordlist.aspell.net/) by way of the `wordlist-english` package. Its license is below.
@@ -110,12 +112,42 @@ About 167,000 words of 2 to 15 letters:
 
 The list is meant to suit children from about 8 up. About 2,700 words were taken out: words about sex, sexuality and adult relationships, swearing, slurs, drugs, smoking and drunkenness, and graphic violence. Players, the computer and hints all use this same list.
 
+About 13,300 very uncommon words were taken out too: words from other languages that aren’t used in everyday English (AA, XU), ancient and dialect words (LO, JO), and letter names (EN, NU). Rare words from nature, science, food, music and crafts stay, and so do sounds children know (HM, SH). Rare words of 2 to 8 letters were looked over; longer ones only went if they were made from a word that was taken out.
+
 It is not an official tournament list, so some words will differ.
 
 The `<script id="dict">` line is base64 of a gzipped text. In the text, each word is a capital letter saying how many letters it shares with the word before it (`A` = 0, `B` = 1…), then the remaining letters, then sometimes a digit: `1` very common, `2` common, none for rare. `1` and `2` come from the `wordlist-english` levels: up to 35, and 40 to 55. Words are in alphabetical order. The computer's levels use these digits; people can play any word in the list.
+
+`tools/words.js` changes the list and packs it again:
+
+- `node tools/words.js rare 6 8 400` lists the first 400 rare words of 6 to 8 letters.
+- `node tools/words.js remove < words.txt` takes words out, with the forms made from them (JO takes JOS). Use `remove try` first to see what would go. To undo it, use git.
 
 ### SCOWL license
 
 > Copyright 2000-2016 by Kevin Atkinson
 >
 > Permission to use, copy, modify, distribute and sell these word lists, the associated scripts, the output created from the scripts, and its documentation for any purpose is hereby granted without fee, provided that the above copyright notice appears in all copies and that both that copyright notice and this permission notice appear in supporting documentation. Kevin Atkinson makes no representations about the suitability of this array for any purpose. It is provided "as is" without express or implied warranty.
+
+## Word meanings
+
+`tools/meanings.txt` has one line per word: the word, a tab, then one of these:
+
+- A sentence of up to 14 words that an 8 year old can read.
+- `=other`: use the meaning of another word, for forms the endings rule can’t work out (`mice`, `=mouse`).
+- `-`: no meaning, on purpose.
+
+A word without a line borrows the meaning of the word it is made from (JUMPED uses JUMP). Its own line always wins. Words with no meaning at all are fine; the game just doesn’t offer one.
+
+After changing the file, pack it into `index.html`:
+
+```sh
+node tools/meanings.js pack
+```
+
+To write more, repeat these steps. `meanings.txt` shows what is done, so you can stop at any point.
+
+1. `node tools/meanings.js todo 50` lists the next words that need a line.
+2. `node tools/meanings.js add < new.txt` merges new lines in order and checks them.
+3. `node tools/meanings.js review` lists words that borrow a meaning. Give the wrong ones their own line. `review jump` starts the list at JUMP.
+4. `node tools/meanings.js pack`

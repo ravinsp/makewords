@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Makewords is a 2-player crossword tile game for phones: against the computer, two players on one phone, or online. It is a sibling of [Viral Duel](https://github.com/ravinsp/virus-game) and follows its style and architecture. [README.md](README.md) has the rules, every script section, every field of the state `S`, and the word list format.
+Makewords is a 2-player crossword tile game for phones: against the computer, two players on one phone, or online. [README.md](README.md) has the rules, every script section, every field of the state `S`, and the word list format.
 
 ## Hard limits
 
@@ -10,9 +10,9 @@ Makewords is a 2-player crossword tile game for phones: against the computer, tw
 
 ## Working with index.html
 
-**The word list is a single 350 KB line near the end of the file** (inside `<script id="dict">`). Don't print it:
+**The word list and the word meanings are two very long lines near the end of the file** (inside `<script id="dict">` and `<script id="meanings">`). Don't print them:
 
-- Read the file in ranges and stop before that line.
+- Read the file in ranges and stop before those lines.
 - Cut long lines when searching: `grep -n 'doMove' index.html | cut -c1-200`
 - Change the file with small edits. Never rewrite it whole.
 
@@ -28,6 +28,13 @@ Syntax check:
 
 ```sh
 node -e "const h=require('fs').readFileSync('index.html','utf8');new Function(h.split('<script>')[1].split('</script>')[0]);console.log('syntax ok')"
+```
+
+Words and meanings (never edit the packed lines by hand; details in README.md):
+
+```sh
+node tools/words.js remove try < words.txt   # what would go; without "try" it takes them out
+node tools/meanings.js pack                  # after editing tools/meanings.txt: checks it, then packs it
 ```
 
 There is no test suite in the repo. Check changes in a browser at phone size with touch, for example 360x640 and 390x844. `S` and all functions are global, so you can set up any situation from the console.
@@ -51,7 +58,8 @@ There is no test suite in the repo. Check changes in a browser at phone size wit
 - **Changing the saved data?** Raise `SAVE_VER` (local games) or the `v` in `netSave()` and `loadNet()` (online games).
 - **No app versions.** Assume everyone is on the latest version. Don’t change `APP_ID` or add code to support older versions when the rules, the word list or the online messages change.
 - **The computer plays fair.** It must not look at the rival's rack or the order of the bag.
-- **One word list for everyone.** Players, the computer and hints all use the same words. If a word isn’t fit for one of them, take it out of the list; don’t flag it or filter it in code. The list must suit an 8 year old.
+- **One word list for everyone.** Players, the computer and hints all use the same words. If a word isn’t fit for one of them, take it out of the list; don’t flag it or filter it in code. The list must suit an 8 year old, with no letter names (EN), ancient words (LO) or very uncommon foreign words (XU).
+- **Meanings must suit an 8 year old too.** One short, plain sentence each. If you aren’t sure of a meaning, use `-` in `tools/meanings.txt` and the game shows no link.
 
 ## Style
 
