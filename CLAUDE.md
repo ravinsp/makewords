@@ -4,7 +4,7 @@ MakeWords is a 2-player crossword tile game for phones: against the computer, tw
 
 ## Hard limits
 
-- Everything ships in one file, `index.html`: plain JavaScript, no framework, no build step, no dependencies to install. The only outside resources are the Baloo 2 font and, for online play, Trystero from jsDelivr (pinned version).
+- Everything ships in one file, `index.html`: plain JavaScript, no framework, no build step, no dependencies to install. The only outside resources are the Baloo 2 font and, for online play, Trystero and its signing library from jsDelivr (pinned versions) and the public Nostr relays.
 - Mobile first: the whole game screen must fit without scrolling from 360x560 up. Light mode only.
 - Never use the name Scrabble or its branding in the game.
 
@@ -58,6 +58,8 @@ There is no test suite in the repo. Check changes in a browser at phone size wit
 - **After every `await`, check that the game is still the same** (`S===g`) before touching it. The player may have left.
 - **The board is patched, not rebuilt.** Replacing its elements would kill a drag in progress.
 - **Messages from the online rival aren't trusted.** They go through `cleanMsg()`, and nothing from them reaches `innerHTML` unchecked.
+- **Online, the rival is often away.** The game must stay playable without a link (`NET.peer` is null). Moves then travel through the mailbox: `boxPut()` sends, `boxTake()` receives.
+- **Keep the signing library on the version Trystero loads** (`SECP`), so it is only downloaded once.
 - **A reload or an exit to the menu must not send `bye`.** Only End game ends an unfinished online game (`netLeave()`). Exiting keeps it to resume later (`netExit()`).
 - **The tools run two sections of `index.html`**, Word list and Word meanings, on their own. Keep those names, and don't use anything from other sections in them (`randomWord()`, which the tools don't call, is the exception).
 - **Changing the saved data?** Raise `SAVE_VER` (local games) or the `v` in `netSave()` and `loadNet()` (online games).

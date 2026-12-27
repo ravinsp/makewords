@@ -672,7 +672,7 @@ const SCREENS={
     return `<div class="overlay home"><div class="brand"><div class="logo">${[...'WORD'].map(l=>bigTile(l)).join('')}${bigTile('S','new')}</div><h1>MakeWords</h1><p>Build words, stack up points, and outspell your rival.</p></div>
       <div class="menu">${card('level',ICON.robot,'1 player',ai?saved(ai,LEVELS[ai.level][0]+' game, '):'Play the computer',{tag:resume(ai)})}
       ${card('start2',ICON.phone,'2 players, one phone',duo?saved(duo,'Your game, '):'Take turns and pass it over',{cls:'duo',tag:resume(duo)})}
-      ${card('online',ICON.globe,'2 players, online',net?'Room '+net.code:'Play a friend far away',{cls:'online',tag:resume(net)})}
+      ${card('online',ICON.globe,'2 players, online',net?netNote(net):'Play a friend far away',{cls:'online',tag:resume(net)})}
       <div class="pair"><button class="ghost" data-a="rules">${ICON.help}Help</button><button class="ghost" data-a="stats">${ICON.cup}Stats</button></div></div></div>`;
   },
   level:()=>`<div class="overlay"><h1>How tough?</h1><p>Pick how well the computer plays.</p>
@@ -694,7 +694,7 @@ const SCREENS={
     const st=loadStats();
     return `<div class="overlay top"><h1>Win stats</h1>${Object.keys(MODES).map(m=>statsCard(m,st)).join('')}<div class="foot"><button data-a="menu">Back</button></div></div>`;
   },
-  quit:()=>`<div class="overlay"><h1>Exit for now?</h1><p>Your game will be saved. Resume it later from the main menu.</p>${exitBtn()}
+  quit:()=>`<div class="overlay"><h1>Exit for now?</h1><p>Your game will be saved. Resume it later from the main menu.${S.online?' Your rival can still play their turn.':''}</p>${exitBtn()}
     <button class="ghost" data-a="back">Keep playing</button><button class="ghost" data-a="rules">How to play</button>${endLink()}</div>`,
   pass:()=>`<div class="overlay"><p class="log">${S.last?S.log.replace(S.last.w,'<b>$&</b>'):S.log}</p><h1>Pass to ${playerName(S.cur)}</h1><p>Hand the phone over. Keep your tiles hidden.</p>
     <div class="stats score">${S.pl.map((p,i)=>`<div><b>${p.score}</b><span>${playerName(i)}</span></div>`).join('')}</div>
@@ -709,7 +709,7 @@ const SCREENS={
       <div class="stats score">${order.map(i=>`<div class="${i===w?'won':''}"><b>${S.pl[i].score}</b><span>${playerName(i)}</span></div>`).join('')}</div>
       ${b?`<div class="stats"><h2>Best word</h2><div class="word" style="--bt:${size}px">${[...b.w].map((l,i)=>bigTile(l,'',b.blanks[i]?0:undefined)).join('')}</div><p>${b.score} points, played by ${isMe(b.by)?'you':playerName(b.by)}</p></div>`:''}
       <p class="tally">${names[0]}: ${wins[0]} · ${names[1]}: ${wins[1]}</p>
-      ${!S.online?'<button data-a="again">Play again</button>':NET.peer?'<button data-a="again">Rematch</button>':'<p>Your rival has left.</p>'}<button class="ghost" data-a="menu">Main menu</button></div>`;
+      ${!S.online?'<button data-a="again">Play again</button>':NET.peer?'<button data-a="again">Rematch</button>':`<p>${NET.key&&lastMine()?'Your rival is away. They’ll see the result when they open the game.':'Your rival has left.'}</p>`}<button class="ghost" data-a="menu">Main menu</button></div>`;
   },
 };
 // Confetti when a game ends with a win to cheer
@@ -732,7 +732,7 @@ function render(){
   if(opened&&S.screen==='win')party();
 }
 // Go to a page outside a game. The game on screen, if any, is dropped from S.
-function openPage(screen,more){S={screen,...more};render()}
+function openPage(screen,more){S={screen,...more};render();if(screen==='start')boxWatch()}
 
 // ---- Input ----
 // Buttons and tappable things carry data-a="name"; ACT[name](element) handles the tap.
@@ -934,6 +934,7 @@ function drawHint(mine){
   let main=S.log,note='',word=S.last&&S.last.w; // word: the one to link
   const ends=S.zeros>=5; // six turns in a row without points end the game
   if(S.msg)main=S.msg;
+  else if(!mine&&S.online&&!NET.peer){main='Waiting for your rival’s move…';note=boxNote()||S.log}
   else if(!mine){main=`${playerName(S.cur)} is thinking…`;note=S.log}
   else if(S.mode==='swap'){main='Tap the tiles you want to swap.';note=ends?'Swapping now ends the game.':'Swapping uses up your turn.'}
   else if(S.mode==='pass'){main='Skip your turn?';note=ends?'Passing now ends the game.':'You won’t score any points.'}
@@ -1754,6 +1755,7 @@ async function aiEnd(g,mine,his,stop){
 // No server or keys. Both browsers play the same game from the same seed and send only their moves.
 // The host picks a room name and deals; the guest joins with that name.
 // If the link drops, both stay in the room, prove who they are, and swap the moves they missed.
+// The game goes on without the link: moves also wait in a mailbox (see below) until the rival opens the game.
 const TRYSTERO='https://cdn.jsdelivr.net/npm/trystero@0.26.0/+esm';
 const APP_ID='makewords-online-v1';
 // key = secret shared by the two players. peer = the rival's connection id, null while they're away.
@@ -1831,6 +1833,13 @@ function loadNet(){
 // A saved game to offer on the menu, or null: one the player exited, or one left alone for a day.
 // Any other saved game reopens by itself.
 function netParked(){const g=loadNet();return g&&(g.out||!(Date.now()-g.at<NET_DAY))?g:null}
+// Did this player make the last move? Turns always alternate.
+const lastMine=()=>S.moves.length>0&&(S.first+S.moves.length-1)%2===S.seat;
+// The saved game on the menu. The mailbox may know of a newer move than the save.
+function netNote(g){
+  const news=BOX.news&&BOX.news.id===boxId(g)?BOX.news:{n:0},n=Math.max(news.n,g.moves.length);
+  return `Room ${g.code}<br>${news.end?'Ended by your rival':(g.first+n)%2===(g.host?0:1)?'Your turn':'Rival’s turn'}`;
+}
 function clearNet(){
   NET.saved='';
   const g=store.get(NET_KEY);
@@ -1839,11 +1848,12 @@ function clearNet(){
 }
 function netSave(){
   if(NET.mute||!NET.key)return;
-  if(S.end)return clearNet(); // finished games don't resume
   const sig=S.gid+':'+S.moves.length;
   if(sig===NET.saved)return; // called on every redraw; only a new move needs saving
+  if(lastMine())boxPut();
+  if(S.end){clearNet();NET.saved=sig;return} // finished games don't resume
   const g={v:2,at:Date.now(),tab:TAB,code:NET.code,host:NET.host,seed:S.gid,first:S.first,key:NET.key,moves:S.moves};
-  if(store.set(NET_KEY,g))NET.saved=sig;
+  store.set(NET_KEY,g);NET.saved=sig;
 }
 // Replay a move list from the start. Returns false if a move doesn't fit.
 function rebuild(seed,first,moves){
@@ -1868,7 +1878,7 @@ function netResume(){
     let ok=false;
     try{ok=rebuild(g.seed,g.first,g.moves)}catch(e){console.error(e)}
     if(!ok)return netEnd(DICT.ok?'lost':'dict');
-    NET.saved='';showGone('back');netJoin();
+    NET.saved='';showTurn();netJoin();boxWatch(true);
   })();
   return true;
 }
@@ -1887,16 +1897,17 @@ function tx(data,id=NET.peer){
   try{const p=NET.msg.send(data,{target:id});if(p&&p.catch)p.catch(()=>{})}catch(e){}
 }
 function shareMove(m){
-  if(S.online&&!NET.mute&&isMe(S.cur))tx({k:'move',g:S.gid,t:S.turn,m});
+  if(!S.online||NET.mute||!isMe(S.cur))return;
+  NET.back=false;tx({k:'move',g:S.gid,t:S.turn,m});
 }
 // Close the room without saying bye
 function netClose(){
   NET.tok++;clearTimeout(NET.timer); // tok cancels a join that is still loading
   if(NET.room)NET.left=NET.room.leave();
-  Object.assign(NET,newNet());
+  Object.assign(NET,newNet());boxClose();
 }
 // End the game for both: the rival is told, and the save goes
-function netLeave(){tx({k:'bye'});netClose();clearNet()}
+function netLeave(){tx({k:'bye'});if(NET.key&&S.online&&!S.end)boxPut('bye');netClose();clearNet()}
 // Exit to the menu. An unfinished game is kept, and to the rival we just look disconnected.
 function netExit(){
   if(S.end)tx({k:'bye'});
@@ -1949,7 +1960,8 @@ async function netJoin(){
 }
 // lobby = free for a new game, game = busy, over = finished and the rival is away
 const netState=()=>!NET.key||!S.online?'lobby':S.end&&!NET.peer?'over':'game';
-const waiting=()=>NET.on&&S.screen==='gone'&&(S.why==='wait'||S.why==='back');
+// In an unfinished game, without a link to the rival
+const waiting=()=>NET.on&&!!NET.key&&!!S.online&&!S.end&&!NET.peer;
 // While waiting for the rival, join again now and then in case our own side is the dead one.
 // Soon at first (relays may still be reconnecting), then about once a minute.
 function retryLater(){
@@ -1971,20 +1983,160 @@ async function netCheck(){
   }
   NET.gap=12000;netJoin();
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden)NET.away=Date.now();else if(Date.now()-NET.away>2000)netCheck()});
-addEventListener('online',netCheck);
-addEventListener('pageshow',e=>{if(e.persisted)netCheck()});
+function netWake(){netCheck();boxWatch(true);boxSend()}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)NET.away=Date.now();else if(Date.now()-NET.away>2000)netWake()});
+addEventListener('online',netWake);
+addEventListener('pageshow',e=>{if(e.persisted)netWake()});
 // A reload or a suspended tab only drops the link. No 'bye' here, so the game can go on.
 addEventListener('pagehide',()=>{if(NET.room)NET.room.leave()});
 addEventListener('beforeunload',()=>setTimeout(netCheck,1500)); // Trystero leaves the room here, even if the page then stays
 
+// ---- Online: mailbox ----
+// Lets the two play at different times. Each player leaves their whole move list, encrypted, on public Nostr relays.
+// A player has one slot per game, and a new post replaces the old one. Only the two players can read it.
+// Relays promise nothing, so we use several, and a move stays in the outbox until 2 of them hand it back.
+const SECP='https://cdn.jsdelivr.net/npm/@noble/secp256k1@3.2.0/+esm'; // signs the posts; Trystero loads the same file
+const BOX_RELAYS=['nos.lol','relay.primal.net','nostr.mom','relay.nostrmap.net','relay.layer.systems','nostr.stakey.net','relay.bitmacro.cloud','nostr.rblb.it'];
+const BOX_KIND=30078,BOX_DAYS=60,BOX_MAX=2e5; // kind: app data, only the newest is kept
+// id, socks, seen = the game we're listening for, its connections, and the posts already read. news = what's new for the menu.
+// at = lowest date for the next post. fails = tries in a row that didn't get through.
+const BOX={id:'',socks:{},seen:new Set(),news:null,at:0,fails:0,busy:false,timer:0,tries:0,out:[]};
+const boxId=g=>g.key+g.seed;
+async function boxLib(){
+  try{return (await import(SECP+(BOX.tries?'#'+BOX.tries:''))).schnorr}catch(e){BOX.tries++;throw e} // a fresh # really tries again
+}
+// Everything comes from the players' shared key: one key to encrypt with, and one to sign with per seat
+async function boxKeys(g){
+  const lib=await boxLib(),sign=await Promise.all([0,1].map(seat=>sha(g.key,g.seed,seat)));
+  const aes=await crypto.subtle.importKey('raw',await sha(g.key,g.seed,'box'),'AES-GCM',false,['encrypt','decrypt']);
+  return {lib,aes,sign,pub:sign.map(k=>toHex(lib.getPublicKey(k)))};
+}
+const boxAsk=authors=>JSON.stringify(['REQ','box',{kinds:[BOX_KIND],authors,'#d':['game']}]);
+const boxParse=e=>{try{const m=typeof e.data==='string'&&e.data.length<BOX_MAX&&JSON.parse(e.data);return Array.isArray(m)?m:[]}catch(x){return []}};
+
+// Outbox: posts still to be sent. Kept apart from the saved game, so the last move of a game gets out too.
+const OUT_KEY='makewordsOutbox';
+function outbox(){
+  const a=store.get(OUT_KEY)||BOX.out;
+  return Array.isArray(a)?a.filter(p=>p&&isHex(p.key,32)&&isSeed(p.seed)&&isInt(p.seat,0,1)&&cleanMoves(p.moves)&&Date.now()-p.at<BOX_DAYS*NET_DAY):[];
+}
+function setOutbox(a){BOX.out=a;store.set(OUT_KEY,a)}
+// Leave our move list for the rival. end: 'bye' if we ended the game, 'bad' if it broke.
+function boxPut(end=''){
+  if(!NET.key||!S.online)return;
+  const p={key:NET.key,seed:S.gid,seat:S.seat,moves:S.moves,end,at:Date.now()};
+  setOutbox([...outbox().filter(o=>boxId(o)!==boxId(p)),p]);
+  BOX.fails=0;boxSend();
+}
+async function boxSend(){
+  if(BOX.busy)return;
+  clearTimeout(BOX.timer);BOX.busy=true;
+  let bad=false;
+  for(const p of outbox()){
+    const ok=await boxPost(p).catch(e=>{console.error(e);return false});
+    if(ok)setOutbox(outbox().filter(o=>boxId(o)!==boxId(p)||o.at!==p.at)); // a newer post for the same game stays
+    else bad=true;
+  }
+  BOX.busy=false;BOX.fails=bad?BOX.fails+1:0;
+  if(outbox().length)BOX.timer=setTimeout(boxSend,bad?Math.min(5000*2**(BOX.fails-1),6e4):0);
+  if(boardShown())drawHint(S.screen==='play');
+}
+// True once 2 relays have the post
+async function boxPost(p){
+  const k=await boxKeys(p),iv=crypto.getRandomValues(new Uint8Array(12));
+  const body=new TextEncoder().encode(JSON.stringify({m:p.moves,end:p.end}));
+  const data=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},k.aes,body));
+  const content=btoa(Array.from([...iv,...data],b=>String.fromCharCode(b)).join(''));
+  const at=BOX.at=Math.max(Math.floor(Date.now()/1000),BOX.at+1),pubkey=k.pub[p.seat]; // always newer than our last post
+  const tags=[['d','game'],['expiration',String(at+BOX_DAYS*86400)]];
+  const id=await sha(JSON.stringify([0,pubkey,at,BOX_KIND,tags,content]));
+  const ev={id:toHex(id),pubkey,created_at:at,kind:BOX_KIND,tags,content,sig:toHex(await k.lib.signAsync(id,k.sign[p.seat]))};
+  return new Promise(done=>{
+    let good=0,left=BOX_RELAYS.length;
+    for(const url of BOX_RELAYS)boxTry(url,ev).then(ok=>{left--;if(ok)good++;if(good>1||!left)done(good>1)});
+  });
+}
+// Post to one relay, then read it back: some say OK but keep nothing
+function boxTry(url,ev){
+  return new Promise(res=>{
+    const w=new WebSocket('wss://'+url),done=ok=>{clearTimeout(t);res(ok);w.close()},t=setTimeout(done,1e4,false);
+    w.onopen=()=>w.send(JSON.stringify(['EVENT',ev]));
+    w.onerror=w.onclose=()=>done(false);
+    w.onmessage=e=>{
+      const [k,,x]=boxParse(e);
+      if(k==='OK')w.send(boxAsk([ev.pubkey]));
+      else if(k==='EVENT'&&x&&x.id===ev.id)done(true);
+      else if(k==='EVENT'&&x&&isInt(x.created_at,ev.created_at,ev.created_at+86400))BOX.at=Math.max(BOX.at,x.created_at); // our clock went back: go past the old post
+      else if(k==='EOSE'||k==='CLOSED')done(false);
+    };
+  });
+}
+// What to say about our last move while the rival is away
+function boxNote(){
+  if(!lastMine())return '';
+  if(!outbox().some(p=>p.key===NET.key&&p.seed===S.gid))return 'Move sent. You can exit and come back later.';
+  return BOX.fails?'Your move isn’t sent yet. Trying again…':'Sending your move…';
+}
+
+function boxClose(){
+  const socks=Object.values(BOX.socks);
+  BOX.id='';BOX.socks={};BOX.seen.clear();
+  for(const w of socks)w.close();
+}
+// Listen for the rival's posts while they're away, or for a saved game while on the menu.
+// Safe to call any time: it opens what's missing and closes what isn't needed. again = start over.
+async function boxWatch(again){
+  if(!S)return; // the page is still loading
+  const g=waiting()?{key:NET.key,seed:S.gid}:S.screen==='start'?netParked():null,id=g?boxId(g):'';
+  if(again||id!==BOX.id)boxClose();
+  if(!g||document.hidden||!isSecureContext)return;
+  BOX.id=id;
+  let k;
+  try{k=await boxKeys(g)}catch(e){return} // offline: the timer below tries again
+  if(BOX.id!==id)return;
+  for(const url of BOX_RELAYS){
+    const old=BOX.socks[url];
+    if(old&&old.readyState<2)continue; // still open
+    const w=BOX.socks[url]=new WebSocket('wss://'+url);
+    w.onopen=()=>w.send(boxAsk(k.pub)); // our own slot too: it may hold a move this browser failed to save
+    w.onmessage=e=>{const [t,,x]=boxParse(e);if(t==='EVENT'&&x&&BOX.socks[url]===w)boxRead(x,g,k)};
+  }
+}
+setInterval(()=>boxWatch(),20000);
+// Relays aren't trusted. Only the two players have the key, so a post that decrypts is from one of them.
+async function boxRead(x,g,k){
+  if(typeof x.content!=='string'||BOX.seen.has(x.id))return;
+  let d;
+  try{
+    const b=Uint8Array.from(atob(x.content),c=>c.charCodeAt(0));
+    d=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},k.aes,b.slice(12))));
+  }catch(e){return}
+  const list=cleanMoves(d&&d.m),end=d&&['bye','bad'].includes(d.end)?d.end:'',id=boxId(g);
+  if(!list||BOX.id!==id||BOX.seen.has(x.id))return;
+  BOX.seen.add(x.id); // the other relays send the same post
+  if(S.online&&S.gid===g.seed&&NET.key===g.key)NET.q=NET.q.then(()=>boxTake(g,list,end)).catch(e=>console.error(e));
+  else if(S.screen==='start'){
+    const old=BOX.news&&BOX.news.id===id?BOX.news:{n:0,end:''};
+    BOX.news={id,n:Math.max(old.n,list.length),end:end||old.end};render();
+  }
+}
+// Catch up with a move list from the mailbox
+async function boxTake(g,list,end){
+  const on=()=>S.online&&!S.end&&S.gid===g.seed&&NET.key===g.key,n=S.moves.length;
+  if(!on())return;
+  if(list.length>n){
+    if(JSON.stringify(list.slice(0,n))!==JSON.stringify(cleanMoves(S.moves)))return netBroken();
+    if(list.length===n+1&&!isMe(S.cur))await GOT.move({g:S.gid,t:S.turn,m:list[n]}); // shows the animation
+    else await GOT.moves({g:S.gid,from:n,list:list.slice(n)});
+  }
+  if(end&&on())GOT[end]();
+}
+
 // ---- Online: who is who ----
 // Players who were already in a game prove it with a hash of the shared key, never the key itself.
 // Both connection ids are in the hash, so a third browser can't pass on someone else's answer.
-async function proof(n,from,to){
-  const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode([NET.key,n,from,to].join('|')));
-  return toHex(new Uint8Array(b));
-}
+const sha=async(...a)=>new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(a.join('|'))));
+const proof=async(n,from,to)=>toHex(await sha(NET.key,n,from,to));
 async function netGet(raw,id){
   const m=cleanMsg(raw),s=NET.seen[id];
   if(!s)return;
@@ -2051,25 +2203,25 @@ function netAgain(){
 // Both sides proved who they are: compare how far each got
 function rivalBack(id,s){
   if(!s.ok||!s.told||!NET.key||!S.online)return;
-  NET.peer=id;NET.sync=true;NET.bye=false;
+  NET.peer=id;NET.sync=true;NET.bye=false;boxWatch();
   askSync();
 }
 // Tell the rival how many moves we have; they send the ones we miss
 function askSync(){tx({k:'sync',g:S.gid,n:S.moves.length})}
 function goOn(){
   NET.sync=NET.back=false;
-  if(S.end)return render(); // brings back the rematch button
-  if(S.screen==='gone')showTurn();
+  netDraw();
 }
-// The waiting page. The game under it, and any tiles placed this turn, stay as they are.
-function showGone(why){NET.gap=12000;S.screen='gone';S.why=why;clearFx();render();if(waiting())retryLater()}
+// The rival came or went: redraw what shows it (the message, or the rematch button)
+function netDraw(){if(S.end||boardShown())render()}
 function peerLeft(id){
   delete NET.seen[id];
   if(S.found){S.found=false;lobbyStatus('Looking for the game…')}
   if(id!==NET.peer)return;
   NET.peer=null;
-  if(!S.online||S.screen==='gone')return;
-  if(S.end)render();else showGone('wait');
+  if(!S.online)return;
+  if(waiting()){NET.gap=12000;retryLater();boxWatch()}
+  netDraw(); // the game goes on through the mailbox
 }
 // Stop for good, with a message. For 'tab' the save stays, as the other tab uses it.
 function netEnd(why){
@@ -2077,13 +2229,12 @@ function netEnd(why){
   clearFx();openPage('gone',{why});
 }
 // The two games no longer match. Tell the rival, so they don't wait for nothing.
-function netBroken(){tx({k:'bad'});netEnd(DICT.ok?'bad':'dict')}
+function netBroken(){tx({k:'bad'});boxPut('bad');netEnd(DICT.ok?'bad':'dict')}
 // Play a move from the rival. If it doesn't fit, rebuild our copy once in case ours went wrong.
 function applyMove(m){
   const go=()=>{NET.mute=true;try{return doMove(m)}finally{NET.mute=false}};
   if(go()&&(!rebuild(S.gid,S.first,S.moves)||go())){netBroken();return false}
   netSave();
-  if(!NET.peer&&!S.end)showGone('wait'); // they dropped after sending it
   return true;
 }
 // The play as it will land, or null if it isn't allowed. Never animate a move we'd refuse.
@@ -2105,7 +2256,7 @@ const GOT={
   bye(){
     NET.key='';NET.peer=null;clearNet(); // the room stays open, so they can come back for a new game
     if(!S.online)return;
-    if(S.end)render();else showGone('bye');
+    if(S.end)render();else{S.screen='gone';S.why='bye';clearFx();render()}
   },
   sync(m){
     if(!S.online)return;
@@ -2117,8 +2268,9 @@ const GOT={
     goOn();
   },
   async moves(m){
-    await DICT.ready;
-    if(!S.online||m.g!==S.gid||m.from>S.moves.length)return;
+    const g=S;
+    await DICT.ready;await unpaused(g);
+    if(S!==g||!S.online||S.end||m.g!==S.gid||m.from>S.moves.length)return;
     for(const x of m.list.slice(S.moves.length-m.from)){
       // One of our own moves can only be missing if this page was reloaded
       if(S.end||(isMe(S.cur)&&!NET.back))return netBroken();
@@ -2144,8 +2296,7 @@ const GOT={
 
 // ---- Online: screens ----
 const GONE={
-  wait:['Rival is away','Waiting for them to come back… Your game is saved, so you can also exit and resume it later.'],
-  back:['Welcome back','Reconnecting to your rival… If they left too, ask them to resume the game.'],
+  back:['Welcome back','Opening your game…'],
   bye:['Rival left','Your rival left the game. If they come back to the same room, a new game starts.'],
   bad:['Game stopped','The two phones no longer agree on this game, so it can’t go on. Reload the page on both, then start a new one.'],
   dict:['Game stopped','The word list didn’t load on this device. Try a newer browser.'],
@@ -2165,7 +2316,7 @@ Object.assign(SCREENS,{
     ${NET.host?`<button data-a="invite">${navigator.share?'Invite a friend':'Copy invite link'}</button>`:''}<button class="ghost" data-a="menu">Cancel</button></div>`,
   gone(){
     const [h,t]=GONE[S.why]||GONE.bye;
-    return `<div class="overlay"><h1>${h}</h1><p aria-live="polite">${t}</p>${waiting()?exitBtn(S.why==='back'?'Cancel':undefined)+endLink():'<button data-a="menu">Main menu</button>'}</div>`;
+    return `<div class="overlay"><h1>${h}</h1><p aria-live="polite">${t}</p>${S.why==='back'?exitBtn('Cancel'):'<button data-a="menu">Main menu</button>'}</div>`;
   },
 });
 const pickForm=form=>{openPage('online',{form});$('#code').focus()};
@@ -2197,6 +2348,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(S&&S.pl)render();
     setTimeout(async()=>{await loadMeanings();if(boardShown()){drawHint(S.screen==='play');drawTry()}},1000); // meanings can wait
   });
+  boxSend(); // a move may still be waiting from last time
   // Reopen the game that was being played, if any. Games the player exited wait on the menu.
   if(!netParked()&&netResume())return;
   // Opened from an invite. A saved online game comes first.

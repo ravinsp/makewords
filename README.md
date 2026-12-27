@@ -25,7 +25,7 @@ python -m http.server 8000
 
 Then open http://localhost:8000 in a browser.
 
-The only external resources are the Baloo 2 font from Google Fonts and, for online play only, the [Trystero](https://github.com/dmotz/trystero) library from jsDelivr (loaded when someone creates or joins an online game).
+The only external resources are the Baloo 2 font from Google Fonts and, for online play only, the [Trystero](https://github.com/dmotz/trystero) library and the [signing library](https://github.com/paulmillr/noble-secp256k1) it uses, both from jsDelivr, and a few public Nostr relays.
 
 It needs a browser from 2023 or later (iOS 16.4+), because the word list is unpacked with `DecompressionStream`.
 
@@ -36,14 +36,26 @@ It needs a browser from 2023 or later (iOS 16.4+), because the word list is unpa
 - **Host:** taps *Create a game* and types a room name (up to 8 letters or numbers), then tells their friend the name, or taps *Invite a friend* to share a link (*Copy invite link* where the browser can't share).
 - **Guest:** taps *Join a game* and types the same room name. The invite link (`#ROOM` at the end of the address) opens this page with the name filled in. If they have a saved online game, the menu opens instead, as that one must be finished or ended first.
 - **Sync:** the host picks a random seed. Both browsers fill the bag with that seed, so they hold the same game. After that, each side sends only its moves. Every move that arrives is checked against the rules before it is used.
-- **Dropped connections:** the game waits. Each phone rejoins the room by itself, the two compare how many moves they have, and the one behind catches up. A reload or a closed tab also resumes by itself within a day; after that, the game waits on the menu instead. A secret shared by the two players stops anyone else from taking a seat.
+- **Playing at different times:** the two don't have to be online together. If the link is down, a player still takes their turn and can then exit. The move waits in a mailbox until the rival opens the game (see below). The menu shows whose turn it is.
+- **Dropped connections:** the game goes on through the mailbox. Meanwhile each phone rejoins the room by itself, the two compare how many moves they have, and the one behind catches up. A reload or a closed tab also resumes by itself within a day; after that, the game waits on the menu instead. A secret shared by the two players stops anyone else from taking a seat.
 - **Rematch:** either player can ask for one; the host deals it, and the first player alternates.
-- **Leaving:** *Save and exit* (*Cancel* while reconnecting to a resumed game) keeps an unfinished game, with no time limit (though a browser may clear the data of a site that isn't visited for a while). The rival sees a waiting page and can exit too. The *2 players, online* button on the menu then shows the room name and goes back to that game, which continues once both players return. To start another online game, finish or end the saved one first.
-- **Ending:** *End game for both players*, a small link, stops the game for good. It asks for a second tap first. If the rival is away at that moment they can't be told, so they keep waiting until they end it too.
+- **Leaving:** *Save and exit* keeps an unfinished game, with no time limit on the phone (though a browser may clear the data of a site that isn't visited for a while). The rival can still play their turn. The *2 players, online* button on the menu then shows the room name and goes back to that game. To start another online game, finish or end the saved one first.
+- **Ending:** *End game for both players*, a small link, stops the game for good. It asks for a second tap first. A rival who is away finds out from the mailbox.
+
+### The mailbox
+
+Every move also goes to 8 public Nostr relays (`BOX_RELAYS`), so there is still no server or account of ours.
+
+- **What is stored:** each player has one slot per game, holding their whole move list. A new post replaces the old one. It is encrypted with the secret the two players share, so nobody else can read it, though relays do see IP addresses and times.
+- **Sending:** a move stays in the outbox (`makewordsOutbox`) until 2 relays hand it back. If that fails it is tried again, also from the menu or the next time the page opens. Opening a game sends our last move again, in case the relays lost it.
+- **Reading:** while the rival is away the game listens to the relays, and so does the menu if there is a saved online game. Moves from the mailbox go through the same checks as moves from the link.
+- **Expiry:** posts ask to be removed after 60 days.
+- **Changing relays:** they come and go. If moves stop getting through, replace the dead ones in `BOX_RELAYS`. Everyone needs at least a few relays in common.
+- **Starting a game or a rematch** still needs both players online at once, as that is when they get their shared secret and the seed.
 
 Online play only works on a secure page: `https://` (like GitHub Pages) or `http://localhost`. To test on one computer, use two browser windows (one private) on localhost.
 
-Limits: it's made for casual play between friends. Both browsers hold the full game state, so someone using the browser's developer tools could see the other player's tiles. Very strict networks (some corporate or mobile networks) can block direct WebRTC connections, because there is no TURN relay. If a browser is force-closed within a few seconds of a move, it may not have saved the game yet, and then that player can't rejoin it.
+Limits: it's made for casual play between friends. Both browsers hold the full game state, so someone using the browser's developer tools could see the other player's tiles. Very strict networks (some corporate or mobile networks) can block direct WebRTC connections, because there is no TURN relay, and then a game can't start. There are no alerts when it's your turn. The relays are free and promise nothing, so a move can be late: if they all lose it, it arrives once the player who made it opens the game again.
 
 ## Codebase structure
 
@@ -95,7 +107,7 @@ In the order they appear in the file:
 | **Long-press tip** | The hold-for-info bubble. It also gives the last word’s meaning. |
 | **Drag and drop** | Pointer handling for moving tiles between the rack and the board, and for sorting the rack. |
 | **Computer player** (6 sections) | `aiMove()` finds every legal play and picks one to suit the level. The numbers that set each level's strength are at the top, with comments. It never looks at your rack or at the order of the bag. |
-| **Online** (8 sections) | Room names, message checks, the saved online game (`makewordsOnline`), connecting and reconnecting, and the online screens. |
+| **Online** (9 sections) | Room names, message checks, the saved online game (`makewordsOnline`), connecting and reconnecting, the mailbox for playing at different times, and the online screens. |
 | **Start up** | Loads the word list, then reopens the game that was being played or shows the menu. |
 
 ### Game state (`S`)
@@ -132,7 +144,7 @@ The screen:
 | --- | --- |
 | `screen`, `prev` | The screen shown, and where Back returns to. |
 | `confirm` | What a second tap will do: a mode whose win stats to reset, or `end` to end the game. |
-| `why` | Why an online game is on hold or over (a key of `GONE`). |
+| `why` | Why an online game is over, or `back` while a saved one opens (a key of `GONE`). |
 | `form`, `typed`, `err` | The room name form: `host` or `join`, what to show in the box, and what was wrong with it. |
 | `status`, `found` | The waiting page before an online game: its message, and whether the room has someone in it. |
 
