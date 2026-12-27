@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Makewords is a 2-player crossword tile game for phones: against the computer, two players on one phone, or online. [README.md](README.md) has the rules, every script section, every field of the state `S`, and the word list format.
+MakeWords is a 2-player crossword tile game for phones: against the computer, two players on one phone, or online. [README.md](README.md) has the rules, every script section, every field of the state `S`, and the word list format.
 
 ## Hard limits
 

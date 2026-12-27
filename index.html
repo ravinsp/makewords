@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#DCEAF8">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="favicon.png">
-<title>Makewords</title>
+<title>MakeWords</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap">
 <style>
 /* ---- Colors ---- */
@@ -582,7 +582,7 @@ const exitBtn=(t='Save and exit')=>`<button data-a="menu">${t}</button>`;
 const endLink=()=>`<button class="quiet" data-a="end">${NET.on?'End game for both players':'End game'}</button>`;
 const saved=t=>t?`<small>Resume ${t}</small>`:''; // under a mode's name on the menu
 const SCREENS={
-  start:()=>{const ai=loadGame('ai'),duo=loadGame('duo'),net=netParked();return `<div class="overlay"><div class="logo">${[...'WORD'].map(l=>bigTile(l)).join('')}${bigTile('S','new')}</div><h1>Makewords</h1><p>Build words, stack up points, and outspell your rival.</p>
+  start:()=>{const ai=loadGame('ai'),duo=loadGame('duo'),net=netParked();return `<div class="overlay"><div class="logo">${[...'WORD'].map(l=>bigTile(l)).join('')}${bigTile('S','new')}</div><h1>MakeWords</h1><p>Build words, stack up points, and outspell your rival.</p>
     <button class="mode" data-a="level">${ICON.robot}1 player vs computer${saved(ai&&LEVELS[ai.level][0].toLowerCase()+' game')}</button><button class="mode" data-a="start2">${ICON.phone}2 players, one phone${saved(duo&&'game')}</button><button class="mode online" data-a="online">${ICON.globe}2 players, online${saved(net&&'room '+net.code)}</button>
     <div class="pair"><button class="ghost" data-a="stats">Stats</button><button class="ghost" data-a="rules">Help</button></div></div>`},
   level:()=>`<div class="overlay"><h1>How tough?</h1><p>Pick how well the computer plays.</p>${Object.entries(LEVELS).map(([k,[n,t]])=>`<button data-a="start1" data-l="${k}">${n}<small>${t}</small></button>`).join('')}<button class="ghost" data-a="menu">Back</button></div>`,
