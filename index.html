@@ -9,7 +9,7 @@
 <title>MakeWords</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap">
 <style>
-/* ---- Colors ---- */
+/* ---- Colors and page ---- */
 /* --glow = last-played word, --new = tiles placed this turn, --tw/dw/tl/dl = bonus squares */
 :root{--bg:#DCEAF8;--ink:#14302E;--muted:#48607A;--panel:#FFFFFF;--line:#B4CDE6;--accent:#2456B8;--online:#6A3FB0;--glow:#FFB300;
 --tile:#FFFFFF;--tile-ink:#14302E;--tile-edge:#6F8F87;--new:#1E7A3C;--new-ink:#FFFFFF;
@@ -19,6 +19,7 @@ color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font-family:'Baloo 2',ui-rounded,system-ui,sans-serif;font-weight:500;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
 #app{min-height:100%;display:flex;flex-direction:column;max-width:520px;margin:0 auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* ---- Buttons ---- */
 button{font:inherit;font-weight:700;font-size:16px;border:2px solid transparent;border-radius:12px;padding:11px 14px;background:var(--accent);color:#fff;flex:1;cursor:pointer;touch-action:manipulation}
@@ -77,7 +78,6 @@ button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--glow);outl
 .overlay button.warn{background:var(--red);border-color:var(--red);color:#fff}
 .word{display:flex;justify-content:center;gap:4px}
 .word .rt{--t:var(--bt,40px);outline:1px solid var(--line)} /* outline: white tiles on a white panel */
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* ---- Game screen ---- */
 /* --c = size of one board square, --t = rack tile width, --a = height of the bottom buttons (at least 48px, or 44px on a phone on its side). Everything on this screen scales with them.
@@ -162,6 +162,7 @@ body:has(.game){overscroll-behavior:none}
 .wlink{color:var(--accent);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .wlink::after{content:'';position:absolute;inset:-6px 0}
 button.qbtn{flex:0 0 32px;height:32px;padding:0;border-width:1.5px;border-radius:50%;display:grid;place-items:center;position:relative}
+.qbtn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
 .qbtn::after{content:'';position:absolute;inset:-7px} /* bigger touch area */
 
 /* ---- Rack and buttons ---- */
@@ -227,6 +228,7 @@ button.qbtn{flex:0 0 32px;height:32px;padding:0;border-width:1.5px;border-radius
 .ends{display:flex;gap:8px;margin-top:14px}
 .try .ends button{margin:0;height:44px}
 
+/* ---- Desktop, and a phone on its side ---- */
 /* Desktop screens: whole pixels keep the squares even */
 @supports (width:round(down,1px,1px)){@media (max-resolution:1.4dppx){:root{--c:max(13px,round(down,min((var(--w) - 32px)/15,(var(--H) - 146px - var(--a) - var(--t)*1.09)/15),1px))}}}
 /* Phone on its side: board on the left, everything else beside it */
@@ -255,8 +257,26 @@ button.qbtn{flex:0 0 32px;height:32px;padding:0;border-width:1.5px;border-radius
 <body>
 <div id="app"></div>
 <script>
+// ---- Helpers ----
+const $=q=>document.querySelector(q);
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const boxOf=el=>el.getBoundingClientRect();
+const lessMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
+const shuffle=(a,random)=>{for(let i=a.length-1;i>0;i--){const j=random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+// localStorage can be full, blocked or damaged. Then get() gives null and set() gives false.
+const store={
+  get(key){try{return JSON.parse(localStorage.getItem(key))}catch(e){return null}},
+  set(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch(e){return false}},
+  drop(key){try{localStorage.removeItem(key)}catch(e){}},
+};
+
 // ---- Tiles and board ----
-const SIZE=15,CENTER=112,RACK=7,BINGO=50; // squares are numbered 0-224, left to right, top to bottom
+// Squares are numbered 0-224, left to right, top to bottom
+const SIZE=15,SQUARES=SIZE*SIZE,CENTER=112,RACK=7,BINGO=50;
+const rowOf=p=>p/SIZE|0,colOf=p=>p%SIZE;
+const ABC='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const letterNo=l=>l==='?'?26:l.charCodeAt(0)-65; // A-Z = 0-25, blank = 26
 // letter: [points, how many in the bag]. ? is a blank.
 const LETTERS={A:[1,9],B:[3,2],C:[3,2],D:[2,4],E:[1,12],F:[4,2],G:[2,3],H:[4,2],I:[1,9],J:[8,1],K:[5,1],L:[1,4],M:[3,2],N:[1,6],O:[1,8],P:[3,2],Q:[10,1],R:[1,6],S:[1,4],T:[1,6],U:[1,4],V:[4,2],W:[4,2],X:[8,1],Y:[4,2],Z:[10,1],'?':[0,2]};
 // Bonus squares: T/D = triple/double word, t/d = triple/double letter
@@ -270,7 +290,7 @@ const rackPoints=r=>r.reduce((s,t)=>s+points(t),0);
 // ---- Word list ----
 // The list sits packed in <script id="dict"> at the end of this file (see README).
 // It is unpacked once into a letter tree: node 0 is the start, and each node links to its first child and next sibling.
-const DICT={ready:null,ok:false,letter:null,child:null,next:null,end:null};
+const DICT={ready:null,ok:false,failed:false,letter:null,child:null,next:null,end:null};
 // end[node]: 0 = not a word, 1 = rare, 2 = very common, 3 = common
 function unpackDict(text){
   const max=460000,letter=new Uint8Array(max),child=new Int32Array(max),next=new Int32Array(max),end=new Uint8Array(max);
@@ -303,7 +323,7 @@ function isWord(w){let n=0;for(let i=0;i<w.length;i++){n=dictStep(n,w.charCodeAt
 // Common words first, rare ones only if there are none.
 function randomWord(letters,skip=''){
   const cnt=Array(27).fill(0),common=[],rare=[];
-  for(const l of letters)cnt[l==='?'?26:l.charCodeAt(0)-65]++;
+  for(const l of letters)cnt[letterNo(l)]++;
   (function grow(node,w,as){
     const e=DICT.end[node];
     if(w!==skip&&e)(e>1?common:rare).push({w,as});
@@ -318,7 +338,7 @@ function randomWord(letters,skip=''){
 }
 
 // ---- Word meanings ----
-// Packed in <script id="meanings">, made from tools/meanings.txt by tools/meanings.js, which also runs this section.
+// Packed in <script id="meanings">, made from tools/meanings.txt. The tools run this section and Word list too.
 const MEAN={ready:null,map:null}; // map: word -> sentence, '=other word', or '-' for no meaning
 // The words this one may be made from, best guess first: HOPED is from HOPE, not HOP
 function baseWords(w){
@@ -358,13 +378,12 @@ function checkPlay(board,tiles){
   const bad=err=>({ok:false,err,words:[],score:0,bingo:false});
   if(!tiles.length)return bad('Place some tiles first.');
   const put=new Map(tiles.map(t=>[t.pos,t])),at=p=>put.get(p)||board[p];
-  if(put.size!==tiles.length||tiles.some(t=>!(t.pos>=0&&t.pos<SIZE*SIZE)||board[t.pos]))return bad('Those squares are taken.');
-  const row=p=>p/SIZE|0,col=p=>p%SIZE,a=tiles[0].pos;
-  const oneRow=tiles.every(t=>row(t.pos)===row(a)),oneCol=tiles.every(t=>col(t.pos)===col(a));
+  if(put.size!==tiles.length||tiles.some(t=>!(t.pos>=0&&t.pos<SQUARES)||board[t.pos]))return bad('Those squares are taken.');
+  const a=tiles[0].pos,oneRow=tiles.every(t=>rowOf(t.pos)===rowOf(a)),oneCol=tiles.every(t=>colOf(t.pos)===colOf(a));
   if(!oneRow&&!oneCol)return bad('Tiles must be in one line.');
   // Full run of letters through square p. step 1 = across, SIZE = down.
   const run=(p,step)=>{
-    const room=q=>step===1?col(q):row(q);
+    const room=step===1?colOf:rowOf;
     while(room(p)>0&&at(p-step))p-=step;
     const cells=[p];
     while(room(p)<SIZE-1&&at(p+step)){p+=step;cells.push(p)}
@@ -376,11 +395,17 @@ function checkPlay(board,tiles){
   if(!board.some(Boolean)){
     if(!put.has(CENTER))return bad('The first word must cover the center star.');
     if(main.length<2)return bad('The first word needs at least 2 letters.');
-  }else if(!tiles.some(({pos:p})=>(col(p)>0&&board[p-1])||(col(p)<SIZE-1&&board[p+1])||board[p-SIZE]||board[p+SIZE]))return bad('Your word must touch a tile on the board.');
+  }else{
+    const touches=p=>(colOf(p)>0&&board[p-1])||(colOf(p)<SIZE-1&&board[p+1])||board[p-SIZE]||board[p+SIZE];
+    if(!tiles.some(t=>touches(t.pos)))return bad('Your word must touch a tile on the board.');
+  }
   const runs=[main,...tiles.map(t=>run(t.pos,step===1?SIZE:1))].filter(r=>r.length>1);
   const words=runs.map(cells=>{
     let sum=0,mult=1;
-    for(const p of cells){const t=at(p),b=put.has(p)?BONUS[p]:'.';sum+=points(t)*(LETTER_X[b]||1);mult*=WORD_X[b]||1}
+    for(const p of cells){
+      const b=put.has(p)?BONUS[p]:'.'; // a bonus counts only on the turn it is covered
+      sum+=points(at(p))*(LETTER_X[b]||1);mult*=WORD_X[b]||1;
+    }
     return {w:cells.map(p=>at(p).l).join(''),cells,score:sum*mult};
   });
   const bingo=tiles.length===RACK,score=words.reduce((s,x)=>s+x.score,0)+(bingo?BINGO:0);
@@ -392,19 +417,23 @@ function checkPlay(board,tiles){
 // ---- Win stats ----
 // Kept in this browser only. Each mode stores [wins for player 1 / you, wins for player 2 / rival].
 const STATS_KEY='makewordsStats';
-const MODES={ai:{t:'1 player vs computer',n:['You','Computer']},duo:{t:'2 players',n:['Player1','Player2']},net:{t:'Online',n:['You','Rival']}};
+const MODES={
+  ai:{title:'1 player vs computer',names:['You','Computer']},
+  duo:{title:'2 players',names:['Player1','Player2']},
+  net:{title:'Online',names:['You','Rival']},
+};
 function loadStats(){
-  const st={ai:[0,0],duo:[0,0],net:[0,0]};
-  try{const saved=JSON.parse(localStorage.getItem(STATS_KEY))||{};for(const m in st)if(Array.isArray(saved[m]))st[m]=[+saved[m][0]||0,+saved[m][1]||0]}catch(e){}
+  const st={ai:[0,0],duo:[0,0],net:[0,0]},saved=store.get(STATS_KEY)||{};
+  for(const m in st)if(Array.isArray(saved[m]))st[m]=[+saved[m][0]||0,+saved[m][1]||0];
   return st;
 }
-function saveStats(st){try{localStorage.setItem(STATS_KEY,JSON.stringify(st))}catch(e){}}
-function addWin(mode,w){const st=loadStats();st[mode][w]++;saveStats(st)}
-function resetStats(mode){const st=loadStats();st[mode]=[0,0];saveStats(st)}
+function addWin(mode,w){const st=loadStats();st[mode][w]++;store.set(STATS_KEY,st)}
+function resetStats(mode){const st=loadStats();st[mode]=[0,0];store.set(STATS_KEY,st)}
 function statsCard(mode,st){
-  const [a,b]=st[mode],n=a+b,M=MODES[mode],sure=S.confirm===mode;
-  const line=n?`${n} game${n>1?'s':''} won. ${M.n[0]} won ${Math.round(a*100/n)}%.`:'No games won yet.';
-  return `<section class="stats"><h2>${M.t}</h2><div class="score"><div><b>${a}</b><span>${M.n[0]}</span></div><div><b>${b}</b><span>${M.n[1]}</span></div></div><p>${line}</p>
+  const [a,b]=st[mode],n=a+b,{title,names}=MODES[mode],sure=S.confirm===mode;
+  const line=n?`${plural(n,'game')} won. ${names[0]} won ${Math.round(a*100/n)}%.`:'No games won yet.';
+  return `<section class="stats"><h2>${title}</h2>
+    <div class="score"><div><b>${a}</b><span>${names[0]}</span></div><div><b>${b}</b><span>${names[1]}</span></div></div><p>${line}</p>
     <button class="${sure?'warn':'ghost'}" data-a="reset" data-m="${mode}" ${n?'':'disabled'}>${sure?'Tap again to reset':'Reset'}</button></section>`;
 }
 
@@ -416,33 +445,28 @@ const SAVE_KEY={ai:'makewordsGameAi',duo:'makewordsGameDuo'},SAVE_VER=1;
 function saveGame(out=false){
   if(!S||!S.pl)return;
   if(S.online)return netSave();
-  if(S.screen==='win')return clearGame(statMode()); // finished games don't resume
+  if(S.screen==='win')return clearGame(gameMode()); // finished games don't resume
   const g={v:SAVE_VER,out};
   for(const k of ['ai','level','bag','board','pl','cur','turn','first','zeros','last','best','log'])g[k]=S[k];
-  try{localStorage.setItem(SAVE_KEY[statMode()],JSON.stringify(g))}catch(e){}
+  store.set(SAVE_KEY[gameMode()],g);
 }
-function clearGame(mode){try{localStorage.removeItem(SAVE_KEY[mode])}catch(e){}}
-function loadGame(mode){
-  try{
-    const g=JSON.parse(localStorage.getItem(SAVE_KEY[mode])),A=Array.isArray,tiles=a=>a.every(t=>t&&Object.hasOwn(LETTERS,t.l));
-    // Check the shape so a damaged save is dropped instead of breaking the game later
-    const good=g&&g.v===SAVE_VER&&g.ai===(mode==='ai')&&Object.hasOwn(LEVELS,g.level)&&(g.cur===0||g.cur===1)&&A(g.bag)&&A(g.board)&&g.board.length===SIZE*SIZE&&A(g.pl)&&g.pl.length===2&&g.pl.every(p=>p&&A(p.rack)&&tiles(p.rack)&&Number.isFinite(p.score))&&tiles(g.bag)&&tiles(g.board.filter(t=>t!==null));
-    return good?g:null;
-  }catch(e){return null}
+const clearGame=mode=>store.drop(SAVE_KEY[mode]);
+// Check the shape of a save, so a damaged one is dropped instead of breaking the game later
+function goodSave(g,mode){
+  const A=Array.isArray,tiles=a=>a.every(t=>t&&Object.hasOwn(LETTERS,t.l));
+  return g&&g.v===SAVE_VER&&g.ai===(mode==='ai')&&Object.hasOwn(LEVELS,g.level)&&(g.cur===0||g.cur===1)
+    &&A(g.bag)&&tiles(g.bag)
+    &&A(g.board)&&g.board.length===SQUARES&&tiles(g.board.filter(t=>t!==null))
+    &&A(g.pl)&&g.pl.length===2&&g.pl.every(p=>p&&A(p.rack)&&tiles(p.rack)&&Number.isFinite(p.score));
 }
+function loadGame(mode){const g=store.get(SAVE_KEY[mode]);return goodSave(g,mode)?g:null}
 // Returns false if there's nothing to resume. A broken save is dropped, so it can't block the mode.
 function resumeGame(mode){
   const g=loadGame(mode);
   if(g)try{openGame(g);return true}catch(e){console.error(e);clearGame(mode)}
   return false;
 }
-function openGame(g){
-  S={...blankGame(),...g,online:false};
-  // vs computer: back to whoever's turn it was. 2 players: the pass screen, so racks stay hidden.
-  S.screen=g.ai?(g.cur===1?'ai':'play'):'pass';
-  render();
-  if(S.screen==='ai')startAi();
-}
+function openGame(g){S={...blankGame(),...g,online:false};showTurn()}
 
 // ---- Game state ----
 let S; // the whole game and the current screen; README lists every field
@@ -454,21 +478,22 @@ function rnd(){
   t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);
   return ((t^t>>>14)>>>0)/4294967296;
 }
-const mix=(a,r)=>{for(let i=a.length-1;i>0;i--){const j=r()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
-const P=i=>S.ai?(i?'Computer':'You'):S.online?(i===S.seat?'You':'Rival'):`Player${i+1}`;
+const playerName=i=>S.ai?(i?'Computer':'You'):S.online?(i===S.seat?'You':'Rival'):`Player${i+1}`;
 const isMe=i=>S.ai?i===0:S.online?i===S.seat:false; // is player i the person at this screen?
 const view=()=>S.ai?0:S.online?S.seat:S.cur; // whose rack the screen shows
-const statMode=()=>S.ai?'ai':S.online?'net':'duo';
-const me=()=>S.pl[S.cur],opp=()=>S.pl[1-S.cur];
+const gameMode=()=>S.ai?'ai':S.online?'net':'duo'; // a key of MODES
+const me=()=>S.pl[S.cur]; // the player whose turn it is
 const LEVELS={easy:['Easy','Short, everyday words'],normal:['Normal','Common words, decent scores'],hard:['Hard','Every word, best score it can find']};
 function blankGame(){
-  return {ai:false,online:false,level:'normal',seat:0,gid:0,rs:null,bag:[],board:Array(SIZE*SIZE).fill(null),pl:[{rack:[],score:0},{rack:[],score:0}],
-    cur:0,first:0,turn:0,zeros:0,last:null,best:null,moves:[],log:'',put:[],sel:null,mode:null,dsel:new Set(),msg:'',hint:null};
+  return {ai:false,online:false,level:'normal',seat:0,gid:0,rs:null,
+    bag:[],board:Array(SQUARES).fill(null),pl:[{rack:[],score:0},{rack:[],score:0}],
+    cur:0,first:0,turn:0,zeros:0,last:null,best:null,moves:[],log:'',
+    put:[],sel:null,mode:null,dsel:new Set(),ask:null,order:[[],[]],msg:'',hint:null};
 }
 function buildBag(){
   const b=[];
   for(const l in LETTERS)for(let i=0;i<LETTERS[l][1];i++)b.push({id:b.length,l});
-  return mix(b,rnd); // 100 tiles
+  return shuffle(b,rnd); // 100 tiles
 }
 // opt: {ai,level,first} or, online, {online:true,seat,seed,first}
 function newGame(opt={}){
@@ -477,31 +502,43 @@ function newGame(opt={}){
   if(opt.online)Object.assign(S,{online:true,seat:opt.seat,gid:opt.seed,rs:opt.seed});
   S.bag=buildBag();
   refill(S.pl[S.first]);refill(S.pl[1-S.first]);
-  S.log=isMe(S.cur)?'You go first.':`${P(S.cur)} goes first.`;
+  S.log=isMe(S.cur)?'You go first.':`${playerName(S.cur)} goes first.`;
+  showTurn();
+}
+function refill(p){while(p.rack.length<RACK&&S.bag.length)p.rack.push(S.bag.pop())}
+// Open the screen for whoever's turn it is
+function showTurn(){
+  // 'ai' = the other side (computer or online rival) is playing. 'pass' = hand the phone over, so racks stay hidden.
   S.screen=S.ai||S.online?(isMe(S.cur)?'play':'ai'):'pass';
   render();
   if(S.ai&&S.screen==='ai')startAi();
 }
-function refill(p){while(p.rack.length<RACK&&S.bag.length)p.rack.push(S.bag.pop())}
 
 // ---- Moves ----
 // Every move, from any player, goes through doMove(). A move is one of:
 //   {k:'play',tiles:[{id,pos,l,blank}]}   {k:'swap',ids:[...]}   {k:'pass'}
 // Returns '' when done, or a message saying why the move isn't allowed (nothing changes then).
-const canSwap=()=>S.bag.length>=RACK; // the rules need 7 tiles in the bag
+const canSwap=()=>S.bag.length>=RACK,NO_SWAP='Swapping needs at least 7 tiles in the bag.';
+// The tiles of a play, taken from the rack itself so a move can't invent letters. Null if one isn't there.
+function rackTiles(rack,tiles){
+  const out=tiles.map(({id,pos,l})=>{
+    const t=rack.find(t=>t.id===id);
+    return t&&/^[A-Z]$/.test(l)&&(t.l==='?'||t.l===l)?{id,pos,l,...(t.l==='?'?{blank:true}:{})}:null;
+  });
+  return out.includes(null)||new Set(out.map(t=>t.id)).size!==out.length?null:out;
+}
 function doMove(m){
-  const p=me(),name=P(S.cur),own=id=>p.rack.some(t=>t.id===id);
+  const p=me(),name=playerName(S.cur);
   let res=null;
   if(m.k==='play'){
-    // Take each tile from the rack itself, so a move can't invent letters
-    const tiles=m.tiles.map(x=>{const t=p.rack.find(t=>t.id===x.id);return t&&/^[A-Z]$/.test(x.l)&&(t.l==='?'||t.l===x.l)?{id:t.id,pos:x.pos,l:x.l,...(t.l==='?'?{blank:true}:{})}:null});
-    if(tiles.includes(null)||new Set(tiles.map(t=>t.id)).size!==tiles.length)return 'Those tiles aren’t on the rack.';
+    const tiles=rackTiles(p.rack,m.tiles);
+    if(!tiles)return 'Those tiles aren’t on the rack.';
     res=checkPlay(S.board,tiles);
     if(!res.ok)return res.err;
     m={k:'play',tiles};
   }else if(m.k==='swap'){
-    if(!canSwap())return 'Swapping needs at least 7 tiles in the bag.';
-    if(!m.ids.length||new Set(m.ids).size!==m.ids.length||!m.ids.every(own))return 'Pick tiles to swap.';
+    if(!canSwap())return NO_SWAP;
+    if(!m.ids.length||new Set(m.ids).size!==m.ids.length||!m.ids.every(id=>p.rack.some(t=>t.id===id)))return 'Pick tiles to swap.';
   }else m={k:'pass'};
   shareMove(m); // online: send it to the rival
   S.moves.push(m);
@@ -512,15 +549,15 @@ function doMove(m){
     const w=res.words[0];
     S.last={by:S.cur,cells:w.cells,w:w.w,score:res.score};
     if(!S.best||res.score>S.best.score)S.best={by:S.cur,w:w.w,blanks:w.cells.map(c=>!!S.board[c].blank),score:res.score};
-    S.log=`${name} played ${w.w} for ${res.score} point${res.score===1?'':'s'}.${res.bingo?' All 7 tiles, +50!':''}`;
+    S.log=`${name} played ${w.w} for ${plural(res.score,'point')}.${res.bingo?' All 7 tiles, +50!':''}`;
     S.zeros=res.score?0:S.zeros+1;
     refill(p);
   }else if(m.k==='swap'){
     const out=m.ids.map(id=>p.rack.find(t=>t.id===id)); // in the move's order, so both online bags match
     p.rack=p.rack.filter(t=>!m.ids.includes(t.id));
     refill(p); // draw first, then put the old tiles back
-    S.bag.push(...out);mix(S.bag,rnd);
-    S.log=`${name} swapped ${out.length} tile${out.length>1?'s':''}.`;S.zeros++;S.last=null;
+    S.bag.push(...out);shuffle(S.bag,rnd);
+    S.log=`${name} swapped ${plural(out.length,'tile')}.`;S.zeros++;S.last=null;
   }else{S.log=`${name} passed.`;S.zeros++;S.last=null}
   endTurn();
   return '';
@@ -529,10 +566,7 @@ function endTurn(){
   clearTurn();
   if(!me().rack.length||S.zeros>=6)return endGame(); // went out, or six turns in a row without points
   S.cur=1-S.cur;S.turn++;
-  // 'ai' screen = the other side (computer or online rival) is playing
-  S.screen=S.ai||S.online?(isMe(S.cur)?'play':'ai'):'pass';
-  render();
-  if(S.ai&&S.screen==='ai')startAi();
+  showTurn();
 }
 // Forget the unfinished parts of a turn: placed tiles, selection, swap mode
 function clearTurn(){S.put=[];S.sel=null;S.mode=null;S.dsel.clear();S.msg='';S.hint=null;S.ask=null}
@@ -544,57 +578,64 @@ function endGame(){
   S.winner=a!==b?(a>b?0:1):x!==y?(x>y?0:1):-1; // level scores: whoever led before the leftovers; -1 = draw
   S.end={left,out:S.pl.findIndex(p=>!p.rack.length)};
   S.screen='win';
-  if(S.winner>=0)addWin(statMode(),S.online?(isMe(S.winner)?0:1):S.winner);
+  if(S.winner>=0)addWin(gameMode(),S.online?(isMe(S.winner)?0:1):S.winner);
   render();
 }
 
 // ---- Computer's turn ----
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
-const $=q=>document.querySelector(q);
 const paused=()=>S.screen==='rules'||S.screen==='quit';
+// Wait while a page covers game g. Not if the online rival said bye: their last moves must still go through.
+const unpaused=async g=>{while(S===g&&paused()&&!NET.bye)await wait(300)};
 // Show a move's animation, but never let a drawing problem stop the move itself
 async function safeAnimate(m){try{await animateMove(m)}catch(e){console.error(e)}}
 async function startAi(){
-  const g=S;
+  const g=S,myTurn=async()=>{await unpaused(g);return S===g&&S.screen==='ai'}; // false if the player left meanwhile
   await wait(700);
-  while(S===g&&paused())await wait(300);
-  if(S!==g||S.screen!=='ai')return;
+  if(!await myTurn())return;
   await DICT.ready;
   let m;
   try{m=await aiMove(g)}catch(e){console.error(e);m={k:'pass'}}
-  while(S===g&&paused())await wait(300);
-  if(S!==g||S.screen!=='ai')return;
+  if(!await myTurn())return;
   if(m.k==='play')await safeAnimate(m);
-  while(S===g&&paused())await wait(300);
-  if(S!==g||S.screen!=='ai')return;
+  if(!await myTurn())return;
   if(doMove(m))doMove({k:'pass'});
 }
 
-// ---- Render ----
+// ---- Screens ----
+const svg=body=>`<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 const ICON={
-  robot:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5"/><circle class="dot" cx="12" cy="3.5" r="1.5"/><circle class="dot" cx="9" cy="13" r="1.4"/><circle class="dot" cx="15" cy="13" r="1.4"/><path d="M9.5 16.5h5"/></svg>',
-  phone:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2" width="11" height="20" rx="2.5"/><path d="M10.5 18.5h3"/></svg>',
-  globe:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>',
+  robot:svg('<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5"/><circle class="dot" cx="12" cy="3.5" r="1.5"/><circle class="dot" cx="9" cy="13" r="1.4"/><circle class="dot" cx="15" cy="13" r="1.4"/><path d="M9.5 16.5h5"/>'),
+  phone:svg('<rect x="6.5" y="2" width="11" height="20" rx="2.5"/><path d="M10.5 18.5h3"/>'),
+  globe:svg('<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>'),
   // Swap: two tiles trading places. Pass: jump over a turn.
-  swap:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M14.5 4H17a3 3 0 0 1 3 3v3M17.5 7.5L20 10l2.5-2.5M9.5 20H7a3 3 0 0 1-3-3v-3M1.5 16.5L4 14l2.5 2.5"/></svg>',
-  pass:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14a9.2 9.2 0 0 1 17.5-2.5M21 5.5v6h-6"/><circle class="dot" cx="12" cy="17.5" r="2.6"/></svg>',
+  swap:svg('<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M14.5 4H17a3 3 0 0 1 3 3v3M17.5 7.5L20 10l2.5-2.5M9.5 20H7a3 3 0 0 1-3-3v-3M1.5 16.5L4 14l2.5 2.5"/>'),
+  pass:svg('<path d="M3 14a9.2 9.2 0 0 1 17.5-2.5M21 5.5v6h-6"/><circle class="dot" cx="12" cy="17.5" r="2.6"/>'),
   // Try it: look a word up
-  try:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="8"/><path d="M16.4 16.4l5.1 5.1M7.4 14l3.1-7.4 3.1 7.4M8.5 11.6h4"/></svg>',
-  recall:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
-  hint:'<svg viewBox="0 0 24 24" aria-hidden="true"><path class="lit" d="M9.5 16.2c0-1.3-.6-2-1.3-2.8a5.2 5.2 0 1 1 7.6 0c-.7.8-1.3 1.5-1.3 2.8z"/><path d="M10.3 10l1.7 1.7 1.7-1.7M12 11.7v4.3M9.9 18.8h4.2M10.9 21.3h2.2M12 1v1.2M5.4 3.3l.9.9M18.6 3.3l-.9.9M2.8 9.9h1.4M19.8 9.9h1.4"/></svg>',
+  try:svg('<circle cx="10.5" cy="10.5" r="8"/><path d="M16.4 16.4l5.1 5.1M7.4 14l3.1-7.4 3.1 7.4M8.5 11.6h4"/>'),
+  close:svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  star:svg('<path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5L7 14.3l-5.3-5 7.2-.9z"/>'),
+  recall:svg('<path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
+  hint:svg('<path class="lit" d="M9.5 16.2c0-1.3-.6-2-1.3-2.8a5.2 5.2 0 1 1 7.6 0c-.7.8-1.3 1.5-1.3 2.8z"/><path d="M10.3 10l1.7 1.7 1.7-1.7M12 11.7v4.3M9.9 18.8h4.2M10.9 21.3h2.2M12 1v1.2M5.4 3.3l.9.9M18.6 3.3l-.9.9M2.8 9.9h1.4M19.8 9.9h1.4"/>'),
 };
 // Big tile, used for the logo, the rack and the best word
 const bigTile=(l,cls='',pts=LETTERS[l][0])=>`<div class="rt ${cls} ${pts>9?'ten':''}">${l==='?'?'':l}${pts?`<sub>${pts}</sub>`:''}</div>`;
-// Each screen is a function that returns HTML. The game itself ('play' and 'ai') is drawn by renderGame().
 // Exiting for now is the usual choice, so it gets the big button. Ending is a small link.
 const exitBtn=(t='Save and exit')=>`<button data-a="menu">${t}</button>`;
 const endLink=()=>`<button class="quiet" data-a="end">${NET.on?'End game for both players':'End game'}</button>`;
-const saved=t=>t?`<small>Resume ${t}</small>`:''; // under a mode's name on the menu
+const resumeNote=t=>t?`<small>Resume ${t}</small>`:''; // under a mode's name on the menu
+// Each screen is a function that returns HTML. The game itself ('play' and 'ai') is drawn by renderGame().
 const SCREENS={
-  start:()=>{const ai=loadGame('ai'),duo=loadGame('duo'),net=netParked();return `<div class="overlay"><div class="logo">${[...'WORD'].map(l=>bigTile(l)).join('')}${bigTile('S','new')}</div><h1>MakeWords</h1><p>Build words, stack up points, and outspell your rival.</p>
-    <button class="mode" data-a="level">${ICON.robot}1 player vs computer${saved(ai&&LEVELS[ai.level][0].toLowerCase()+' game')}</button><button class="mode" data-a="start2">${ICON.phone}2 players, one phone${saved(duo&&'game')}</button><button class="mode online" data-a="online">${ICON.globe}2 players, online${saved(net&&'room '+net.code)}</button>
-    <div class="pair"><button class="ghost" data-a="stats">Stats</button><button class="ghost" data-a="rules">Help</button></div></div>`},
-  level:()=>`<div class="overlay"><h1>How tough?</h1><p>Pick how well the computer plays.</p>${Object.entries(LEVELS).map(([k,[n,t]])=>`<button data-a="start1" data-l="${k}">${n}<small>${t}</small></button>`).join('')}<button class="ghost" data-a="menu">Back</button></div>`,
+  start(){
+    const ai=loadGame('ai'),duo=loadGame('duo'),net=netParked();
+    return `<div class="overlay"><div class="logo">${[...'WORD'].map(l=>bigTile(l)).join('')}${bigTile('S','new')}</div><h1>MakeWords</h1><p>Build words, stack up points, and outspell your rival.</p>
+      <button class="mode" data-a="level">${ICON.robot}1 player vs computer${resumeNote(ai&&LEVELS[ai.level][0].toLowerCase()+' game')}</button>
+      <button class="mode" data-a="start2">${ICON.phone}2 players, one phone${resumeNote(duo&&'game')}</button>
+      <button class="mode online" data-a="online">${ICON.globe}2 players, online${resumeNote(net&&'room '+net.code)}</button>
+      <div class="pair"><button class="ghost" data-a="stats">Stats</button><button class="ghost" data-a="rules">Help</button></div></div>`;
+  },
+  level:()=>`<div class="overlay"><h1>How tough?</h1><p>Pick how well the computer plays.</p>
+    ${Object.entries(LEVELS).map(([k,[n,t]])=>`<button data-a="start1" data-l="${k}">${n}<small>${t}</small></button>`).join('')}
+    <button class="ghost" data-a="menu">Back</button></div>`,
   rules:()=>`<div class="overlay top"><h1>How to play</h1><p>Highest score when the tiles run out wins.</p>
     <ul class="legend"><li><i class="dl">DL</i>Double letter</li><li><i class="tl">TL</i>Triple letter</li><li><i class="dw">DW</i>Double word</li><li><i class="tw">TW</i>Triple word</li></ul>
     <ol class="rules">
@@ -607,19 +648,26 @@ const SCREENS={
     <li>Instead of playing, you can swap tiles (while the bag has 7 or more) or pass.</li>
     <li>The game ends when the bag is empty and a player has no tiles left, or after six turns in a row without points. You lose the points left on your rack. If your rival went out, they gain them.</li></ol>
     <button data-a="back">Got it</button></div>`,
-  stats:()=>{const st=loadStats();return `<div class="overlay top"><h1>Win stats</h1>${statsCard('ai',st)}${statsCard('duo',st)}${statsCard('net',st)}<button data-a="menu">Back</button></div>`},
-  quit:()=>`<div class="overlay"><h1>Exit for now?</h1><p>Your game will be saved. Resume it later from the main menu.</p>${exitBtn()}<button class="ghost" data-a="back">Keep playing</button><button class="ghost" data-a="rules">How to play</button>${endLink()}</div>`,
-  pass:()=>`<div class="overlay"><p class="log">${S.log}</p><h1>Pass to ${P(S.cur)}</h1><p>Hand the phone over. Keep your tiles hidden.</p><div class="stats score">${S.pl.map((p,i)=>`<div><b>${p.score}</b><span>${P(i)}</span></div>`).join('')}</div><button data-a="reveal">I’m ${P(S.cur)}, show my tiles</button><button class="ghost" data-a="quit">Exit game</button></div>`,
-  win:()=>{
-    const w=S.winner,mode=statMode(),st=loadStats()[mode],n=MODES[mode].n,v=S.ai||S.online?view():0,b=S.best;
-    const title=w<0?'It’s a draw!':S.ai||S.online?(isMe(w)?'You win!':`${P(w)} wins`):`${P(w)} wins!`;
-    const who=i=>isMe(i)?'You':P(i),why=S.end.out>=0?`${who(S.end.out)} used every tile and got ${S.end.left[1-S.end.out]} point${S.end.left[1-S.end.out]===1?'':'s'} from the other rack.`:'Six turns in a row without points.';
-    const t=b?Math.min(40,Math.floor(270/b.w.length)-4):0; // long words get smaller tiles
+  stats(){
+    const st=loadStats();
+    return `<div class="overlay top"><h1>Win stats</h1>${Object.keys(MODES).map(m=>statsCard(m,st)).join('')}<button data-a="menu">Back</button></div>`;
+  },
+  quit:()=>`<div class="overlay"><h1>Exit for now?</h1><p>Your game will be saved. Resume it later from the main menu.</p>${exitBtn()}
+    <button class="ghost" data-a="back">Keep playing</button><button class="ghost" data-a="rules">How to play</button>${endLink()}</div>`,
+  pass:()=>`<div class="overlay"><p class="log">${S.log}</p><h1>Pass to ${playerName(S.cur)}</h1><p>Hand the phone over. Keep your tiles hidden.</p>
+    <div class="stats score">${S.pl.map((p,i)=>`<div><b>${p.score}</b><span>${playerName(i)}</span></div>`).join('')}</div>
+    <button data-a="reveal">I’m ${playerName(S.cur)}, show my tiles</button><button class="ghost" data-a="quit">Exit game</button></div>`,
+  win(){
+    const w=S.winner,mode=gameMode(),wins=loadStats()[mode],{names}=MODES[mode],{out,left}=S.end,b=S.best;
+    const title=w<0?'It’s a draw!':isMe(w)?'You win!':`${playerName(w)} wins${mode==='duo'?'!':''}`;
+    const why=out>=0?`${playerName(out)} used every tile and got ${plural(left[1-out],'point')} from the other rack.`:'Six turns in a row without points.';
+    const order=mode!=='duo'&&view()===1?[1,0]:[0,1]; // you first
+    const size=b&&Math.min(40,Math.floor(270/b.w.length)-4); // long words get smaller tiles
     return `<div class="overlay"><h1>${title}</h1><p>${why}</p>
-      <div class="stats score">${[v,1-v].map(i=>`<div class="${i===w?'won':''}"><b>${S.pl[i].score}</b><span>${P(i)}</span></div>`).join('')}</div>
-      ${b?`<div class="stats"><h2>Best word</h2><div class="word" style="--bt:${t}px">${[...b.w].map((l,i)=>bigTile(l,'',b.blanks[i]?0:undefined)).join('')}</div><p>${b.score} points, played by ${isMe(b.by)?'you':P(b.by)}</p></div>`:''}
-      <p class="tally">${n[0]}: ${st[0]} · ${n[1]}: ${st[1]}</p>
-      ${!S.online?'<button data-a="again">Play again</button>':netHere()?'<button data-a="again">Rematch</button>':'<p>Your rival has left.</p>'}<button class="ghost" data-a="menu">Main menu</button></div>`;
+      <div class="stats score">${order.map(i=>`<div class="${i===w?'won':''}"><b>${S.pl[i].score}</b><span>${playerName(i)}</span></div>`).join('')}</div>
+      ${b?`<div class="stats"><h2>Best word</h2><div class="word" style="--bt:${size}px">${[...b.w].map((l,i)=>bigTile(l,'',b.blanks[i]?0:undefined)).join('')}</div><p>${b.score} points, played by ${isMe(b.by)?'you':playerName(b.by)}</p></div>`:''}
+      <p class="tally">${names[0]}: ${wins[0]} · ${names[1]}: ${wins[1]}</p>
+      ${!S.online?'<button data-a="again">Play again</button>':NET.peer?'<button data-a="again">Rematch</button>':'<p>Your rival has left.</p>'}<button class="ghost" data-a="menu">Main menu</button></div>`;
   },
 };
 function render(){
@@ -627,21 +675,23 @@ function render(){
   const app=$('#app');
   if(SCREENS[S.screen])app.innerHTML=SCREENS[S.screen]();else renderGame(app);
 }
+// Go to a page outside a game. The game on screen, if any, is dropped from S.
+function openPage(screen,more){S={screen,...more};render()}
 
 // ---- Input ----
 // Buttons and tappable things carry data-a="name"; ACT[name](element) handles the tap.
 const ACT={
   // A mode's saved game comes first: a new one can only start once it's finished or ended
-  level(){if(resumeGame('ai'))return;S={screen:'level'};render()},
+  level(){if(!resumeGame('ai'))openPage('level')},
   start1(t){newGame({ai:true,level:t.dataset.l})},
   start2(){if(!resumeGame('duo'))newGame()},
   again(){if(S.online)return netAgain();newGame({ai:S.ai,level:S.level,first:1-S.first})}, // whoever went second goes first
-  menu(){netExit();saveGame(true);clearFx();S={screen:'start'};render()},
-  stats(){S={screen:'stats'};render()},
+  menu(){netExit();saveGame(true);clearFx();openPage('start')},
+  stats(){openPage('stats')},
   reset(t){const m=t.dataset.m;if(S.confirm===m){resetStats(m);S.confirm=null}else S.confirm=m;render()},
   rules(){S.prev=S.screen==='quit'?S.prev:S.screen;S.screen='rules';render()},
   quit(){S.prev=S.screen;S.screen='quit';render()},
-  end(){if(NET.on)netLeave();else clearGame(statMode());clearFx();S={screen:'start'};render()},
+  end(){if(NET.on)netLeave();else clearGame(gameMode());clearFx();openPage('start')},
   back(){S.screen=S.prev||'start';render()},
   reveal(){S.screen='play';render()},
 };
@@ -651,28 +701,18 @@ document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.dataset&&e.target.dataset.a&&e.target.tagName!=='BUTTON'){e.preventDefault();onAct(e.target)}
 });
 
-// ---- Start up ----
-// Runs once the whole page is read, because the word list sits at the end of the file.
-// Reopen the game that was being played, if any. Games the player exited wait on the menu.
-document.addEventListener('DOMContentLoaded',()=>{
-  DICT.ready=loadDict().catch(e=>{console.error(e);DICT.failed=true});
-  DICT.ready.then(()=>{if(S&&S.pl)render();setTimeout(()=>loadMeanings().then(()=>{if(boardShown()){drawHint(S.screen==='play');drawTry()}}),1000)}); // meanings can wait
-  if(!netParked()&&netResume())return; // a parked game waits on the menu instead
-  for(const mode in SAVE_KEY){const g=loadGame(mode);if(g&&!g.out&&resumeGame(mode))return}
-  S={screen:'start'};render();
-});
-
 // ---- Game screen ----
 // The board is built once and then patched, so a redraw never replaces the element a finger is on.
-// UI-only state on S: S.order (rack order on screen) and S.mode 'pass' (asking to confirm a pass).
 let UI=null; // elements of the game screen, plus what was drawn last time
-const PREM={T:['tw','Triple word','Multiplies the whole word by 3.'],D:['dw','Double word','Multiplies the whole word by 2.'],t:['tl','Triple letter','Multiplies the letter on it by 3.'],d:['dl','Double letter','Multiplies the letter on it by 2.']};
-const STAR='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5L7 14.3l-5.3-5 7.2-.9z"/></svg>';
-const RM=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
-const boxOf=el=>el.getBoundingClientRect();
-const plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
+const BONUS_INFO={
+  T:{cls:'tw',name:'Triple word',text:'Multiplies the whole word by 3.'},
+  D:{cls:'dw',name:'Double word',text:'Multiplies the whole word by 2.'},
+  t:{cls:'tl',name:'Triple letter',text:'Multiplies the letter on it by 3.'},
+  d:{cls:'dl',name:'Double letter',text:'Multiplies the letter on it by 2.'},
+};
 const faceHTML=t=>{const l=LETTERS[t.l]?t.l:'';return t.blank?`<em>${l}</em>`:l+`<sub>${points(t)}</sub>`}; // unknown letters are never drawn
 const rackFace=t=>t.blank?`<div class="rt blank new">${faceHTML(t)}</div>`:bigTile(t.l);
+const faceClass=t=>t.blank?' blank':points(t)>9?' ten':''; // for a tile on the board
 const tileName=t=>t.blank?`${t.l}, blank, 0 points`:t.l==='?'?'Blank, 0 points':`${t.l}, ${plural(points(t),'point')}`;
 const boardShown=()=>!!UI&&UI.root.isConnected&&(S.screen==='play'||S.screen==='ai');
 const dragging=()=>!!drag&&drag.active;
@@ -681,27 +721,40 @@ const rackTile=id=>S.pl[view()].rack.find(t=>t.id===id);
 
 // Rack order on screen. Kept apart from pl.rack, whose order must match on both phones in an online game.
 function rackOrder(){
-  const v=view(),have=S.pl[v].rack.map(t=>t.id),all=S.order||(S.order=[[],[]]),old=all[v],added=have.filter(id=>!old.includes(id));
+  const v=view(),ids=S.pl[v].rack.map(t=>t.id),old=S.order[v],added=ids.filter(id=>!old.includes(id));
   // New tiles go where the used ones were, so the rest stay put
-  return all[v]=old.map(id=>have.includes(id)?id:added.shift()).filter(id=>id!==undefined).concat(added);
+  return S.order[v]=old.map(id=>ids.includes(id)?id:added.shift()).filter(id=>id!==undefined).concat(added);
 }
 function setOrder(ids){
   const v=view();S.order[v]=ids;
   if(!S.online)S.pl[v].rack.sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id)); // so a saved game keeps it
 }
 
-const abc=act=>`<div class="abc">${[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l=>`<button data-a="${act}" data-l="${l}">${l}</button>`).join('')}</div>`; // letters for a blank
+const abc=act=>`<div class="abc">${[...ABC].map(l=>`<button data-a="${act}" data-l="${l}">${l}</button>`).join('')}</div>`; // letters for a blank
+// A bottom sheet. A tap outside it runs ACT[close].
+const sheet=(cls,close,label,body)=>`<div class="${cls}" data-a="${close}" hidden><div class="sheet" data-a="none" role="dialog" aria-modal="true" aria-label="${label}" tabindex="-1">${body}</div></div>`;
 function buildGame(app){
-  const bar=(c,msg,side)=>`<div class="row ${c}"><div class="bar ${c}"><span></span><small></small><b></b>${msg}</div>${side}</div>`;
-  app.innerHTML=`<div class="game">${bar('','<em role="img"></em>',`<button class="ghost qbtn" data-a="quit" aria-label="Exit game"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`)}<div class="board" role="group" aria-label="Board">${Array.from(BONUS,(_,p)=>`<div class="cell" data-a="cell" data-p="${p}"></div>`).join('')}<span class="lastbox" hidden></span><div class="over"><span class="drop" hidden></span><span class="badge" hidden></span></div></div>
-  ${bar('mine','<div class="hint" role="status" aria-live="polite"><small></small><span></span></div>','')}<div class="rack" role="group" aria-label="Your tiles">${'<div class="rs"></div>'.repeat(RACK)}</div><div class="actions"></div>
-  <div class="ask" data-a="noLetter" hidden><div class="sheet" data-a="none" role="dialog" aria-modal="true" aria-label="Pick a letter for the blank" tabindex="-1"><h2>Pick a letter for the blank</h2>${abc('letter')}<button class="ghost" data-a="noLetter">Cancel</button></div></div>
-  <div class="ask mean" data-a="noMeaning" hidden><div class="sheet" data-a="none" role="dialog" aria-modal="true" aria-label="Word meaning" tabindex="-1"><h2></h2><p></p><button data-a="noMeaning">Got it</button></div></div>
-  <div class="ask try" data-a="noTry" hidden><div class="sheet" data-a="none" role="dialog" aria-modal="true" aria-label="Try a word" tabindex="-1"><h2>Try a word</h2><div class="spell" role="group" aria-label="Your word"></div><p class="res" role="status" aria-live="polite"></p><div class="have" role="group" aria-label="Your tiles"></div><div class="ends"></div></div></div></div>`;
+  const bar=(cls,msg,side='')=>`<div class="row ${cls}"><div class="bar ${cls}"><span></span><small></small><b></b>${msg}</div>${side}</div>`;
+  const cells=Array.from(BONUS,(_,p)=>`<div class="cell" data-a="cell" data-p="${p}"></div>`).join('');
+  app.innerHTML=`<div class="game">
+  ${bar('','<em role="img"></em>',`<button class="ghost qbtn" data-a="quit" aria-label="Exit game">${ICON.close}</button>`)}
+  <div class="board" role="group" aria-label="Board">${cells}<span class="lastbox" hidden></span><div class="over"><span class="drop" hidden></span><span class="badge" hidden></span></div></div>
+  ${bar('mine','<div class="hint" role="status" aria-live="polite"><small></small><span></span></div>')}
+  <div class="rack" role="group" aria-label="Your tiles">${'<div class="rs"></div>'.repeat(RACK)}</div>
+  <div class="actions"></div>
+  ${sheet('ask','noLetter','Pick a letter for the blank',`<h2>Pick a letter for the blank</h2>${abc('letter')}<button class="ghost" data-a="noLetter">Cancel</button>`)}
+  ${sheet('ask mean','noMeaning','Word meaning','<h2></h2><p></p><button data-a="noMeaning">Got it</button>')}
+  ${sheet('ask try','noTry','Try a word','<h2>Try a word</h2><div class="spell" role="group" aria-label="Your word"></div><p class="res" role="status" aria-live="polite"></p><div class="have" role="group" aria-label="Your tiles"></div><div class="ends"></div>')}
+  </div>`;
   const root=app.querySelector('.game'),q=s=>root.querySelector(s),all=s=>[...root.querySelectorAll(s)];
-  UI={app,root,board:q('.board'),cells:all('.cell'),slots:all('.rs'),bars:all('.bar'),last:q('.lastbox'),drop:q('.drop'),badge:q('.badge'),over:q('.over'),pile:q('.bar small'),hint:q('.hint'),rack:q('.rack'),acts:q('.actions'),ask:q('.ask'),mean:q('.mean'),try:q('.try'),
+  UI={app,root,board:q('.board'),cells:all('.cell'),last:q('.lastbox'),over:q('.over'),drop:q('.drop'),badge:q('.badge'),
+    bars:all('.bar'),pile:q('.bar small'),hint:q('.hint'),rack:q('.rack'),slots:all('.rs'),acts:q('.actions'),
+    ask:q('.ask'),mean:q('.mean'),try:q('.try'),
     word:[],pick:null, // Try a word: tiles used so far, and the blank waiting for a letter
-    keys:new Map(),where:new Map(),roam:CENTER,g:null,who:-1,turn:-1};
+    keys:new Map(), // what each element shows now, so patch() can skip it
+    where:new Map(), // tile id -> its element
+    roam:CENTER, // the one square Tab stops at
+    g:null,who:-1,turn:-1}; // the game, player and turn drawn last
   // Claim the touch while dragging. Without this Chrome sees a swipe, and ignores a quick tap right after the drop.
   for(const ev of ['touchmove','touchend'])root.addEventListener(ev,e=>{if((dragging()||dragEnded)&&e.cancelable)e.preventDefault()},{passive:false});
 }
@@ -713,71 +766,92 @@ function patch(el,cls,html,attrs={}){
   for(const a of ['role','tabindex','aria-label','aria-pressed','data-id','data-a'])if(a in attrs)el.setAttribute(a,attrs[a]);else if(a!=='data-a'||el.classList.contains('rs'))el.removeAttribute(a);
 }
 const setText=(el,t)=>{t=String(t);if(el.textContent!==t)el.textContent=t};
+// Put something that floats over the board on a square
+const setSpot=(el,x,y)=>{el.style.setProperty('--x',x);el.style.setProperty('--y',y)};
 
 function renderGame(app){
   if(!UI||!app.contains(UI.root)){dropDrag();buildGame(app)}
-  const v=view(),mine=S.screen==='play',p=S.pl[v],same=UI.g===S&&UI.who===v;
+  const v=view(),mine=S.screen==='play',same=UI.g===S&&UI.who===v,where=new Map();
   // Keep a running drag through a redraw, unless its tile is no longer ours to move
   if(drag&&(drag.g!==S||!rackTile(drag.id)))dropDrag();
   if(drag)drag.geo=drag.ready=null; // measure and draw it again
-  const before=same&&!dragging()&&!RM()?new Map([...UI.where].map(([id,el])=>[id,boxOf(el)])):null;
+  const before=same&&!dragging()&&!lessMotion()?new Map([...UI.where].map(([id,el])=>[id,boxOf(el)])):null;
   if(before&&UI.from)before.set(UI.from.id,UI.from.box);
   UI.from=null;
   if(UI.g!==S){ACT.noMeaning();ACT.noTry()} // another game
 
-  // Score bars: the other player on top
-  UI.bars.forEach((el,k)=>{
-    const i=k?v:1-v,turn=S.cur===i,[n,s,b]=el.children;
-    el.classList.toggle('turn',turn);setText(n,P(i));setText(b,S.pl[i].score);
-    setText(s,k?(turn?'Your turn':''):`${S.bag.length} in bag`);
-    if(!k){const t=el.lastChild,c=plural(S.pl[i].rack.length,'tile');setText(t,`(${c})`);t.setAttribute('aria-label',c+' left')}
-  });
-
-  // Board
-  const where=new Map(),put=new Map(S.put.filter(t=>!held(t.id)).map(t=>[t.pos,t])),last=new Set(S.last?S.last.cells:[]),pick=mine&&S.sel!==null&&!S.ask;
-  if(S.ask)put.set(S.ask.pos,{id:S.ask.id,l:'?',blank:true});
-  while(S.board[UI.roam]||put.has(UI.roam))UI.roam=(UI.roam+1)%(SIZE*SIZE); // the one square Tab stops at
-  UI.board.classList.toggle('busy',S.put.length>0);UI.board.classList.toggle('pick',pick);
-  UI.cells.forEach((el,i)=>{
-    const t=S.board[i],n=t?null:put.get(i),x=t||n,b=PREM[BONUS[i]],spot=`row ${(i/SIZE|0)+1}, column ${i%SIZE+1}`,at={};
-    if(x){at.role=n&&mine?'button':'img';at['aria-label']=`${tileName(x)}, ${spot}${n&&mine?', tap to take back':''}`;if(n&&mine)at.tabindex=0}
-    else if(pick||b){at.role=pick?'button':'img';at['aria-label']=`${i===CENTER?'Center star, ':''}${b?b[1]+', ':'Empty, '}${spot}`;if(pick)at.tabindex=i===UI.roam?0:-1}
-    const cls=x?`tile${n?' new':last.has(i)?' last':''}${x.blank?' blank':points(x)>9?' ten':''}`:b?b[0]:'';
-    patch(el,'cell '+cls,x?faceHTML(x):i===CENTER?STAR:!b?'':/l/.test(b[0])?`<i>${b[0].toUpperCase()}</i>`:b[0].toUpperCase(),at);
-    if(n)where.set(n.id,el);
-  });
-  UI.last.hidden=!last.size;
-  if(last.size){
-    const c=S.last.cells,a=c[0],z=c[c.length-1];
-    for(const [k,x] of [['--x',a%SIZE],['--y',a/SIZE|0],['--nx',z%SIZE-a%SIZE+1],['--ny',(z/SIZE|0)-(a/SIZE|0)+1]])UI.last.style.setProperty(k,x);
-  }
-
-  // Rack
-  const order=rackOrder(),arrived=[];
-  UI.slots.forEach((el,j)=>{
-    const t=rackTile(order[j]);
-    if(!t||held(t.id)||S.put.some(x=>x.id===t.id)||(S.ask&&S.ask.id===t.id))return patch(el,'rs gap','');
-    const on=S.mode==='swap'?S.dsel.has(t.id):S.sel===t.id,at={'data-id':t.id,'aria-label':tileName(t),role:mine?'button':'img'};
-    if(mine)Object.assign(at,{'data-a':'rack',tabindex:0,'aria-pressed':on});
-    patch(el,`rs${on?S.mode==='swap'?' dsel':' sel':''}`,rackFace(t),at);
-    where.set(t.id,el.firstChild);
-    if(before&&!before.has(t.id))arrived.push(el.firstChild);
-  });
-
+  drawBars(v);drawBoard(mine,where);drawRack(mine,where);
   drawHint(mine);drawActions(mine);drawAsk();drawTry();
   if(!same||UI.turn!==S.turn)UI.board.querySelectorAll('.fly').forEach(e=>e.remove()); // the real tiles are drawn now
   Object.assign(UI,{where,g:S,who:v,turn:S.turn});
   if(dragging())moveDrag();else{UI.drop.hidden=true;shiftRack(null)}
   drawBadge();
-  if(before){
-    for(const [id,el] of where)if(before.has(id))slide(el,before.get(id));
-    const bag=boxOf(UI.pile);arrived.forEach((el,i)=>slide(el,bag,{dur:380,delay:i*60,fade:true})); // new tiles come out of the bag
+
+  if(!before)return;
+  const bag=boxOf(UI.pile);
+  let delay=0;
+  for(const [id,el] of where){
+    if(before.has(id))slide(el,before.get(id));
+    else if(UI.rack.contains(el)){slide(el,bag,{dur:380,delay,fade:true});delay+=60} // new tiles come out of the bag
   }
 }
+// Score bars: the other player on top
+function drawBars(v){
+  UI.bars.forEach((el,k)=>{
+    const i=k?v:1-v,turn=S.cur===i,[name,note,score]=el.children;
+    el.classList.toggle('turn',turn);setText(name,playerName(i));setText(score,S.pl[i].score);
+    setText(note,k?(turn?'Your turn':''):`${S.bag.length} in bag`);
+    if(!k){const t=el.lastChild,left=plural(S.pl[i].rack.length,'tile');setText(t,`(${left})`);t.setAttribute('aria-label',left+' left')}
+  });
+}
+// Adds the tiles placed this turn to where
+function drawBoard(mine,where){
+  const put=new Map(S.put.filter(t=>!held(t.id)).map(t=>[t.pos,t])),last=S.last?S.last.cells:[],pick=mine&&S.sel!==null&&!S.ask;
+  if(S.ask)put.set(S.ask.pos,{id:S.ask.id,l:'?',blank:true});
+  while(S.board[UI.roam]||put.has(UI.roam))UI.roam=(UI.roam+1)%SQUARES;
+  UI.board.classList.toggle('busy',S.put.length>0);UI.board.classList.toggle('pick',pick);
+  UI.cells.forEach((el,i)=>{
+    const placed=S.board[i]?null:put.get(i),t=S.board[i]||placed,b=BONUS_INFO[BONUS[i]],spot=`row ${rowOf(i)+1}, column ${colOf(i)+1}`,at={};
+    let cls='',html='';
+    if(t){
+      const mayTake=placed&&mine;
+      cls=`tile${placed?' new':last.includes(i)?' last':''}${faceClass(t)}`;html=faceHTML(t);
+      at.role=mayTake?'button':'img';at['aria-label']=`${tileName(t)}, ${spot}${mayTake?', tap to take back':''}`;
+      if(mayTake)at.tabindex=0;
+    }else{
+      if(b){cls=b.cls;html=cls.toUpperCase();if(cls[1]==='l')html=`<i>${html}</i>`}
+      if(i===CENTER)html=ICON.star;
+      if(pick||b){at.role=pick?'button':'img';at['aria-label']=`${i===CENTER?'Center star, ':''}${b?b.name:'Empty'}, ${spot}`}
+      if(pick)at.tabindex=i===UI.roam?0:-1;
+    }
+    patch(el,'cell '+cls,html,at);
+    if(placed)where.set(placed.id,el);
+  });
+  UI.last.hidden=!last.length;
+  if(last.length){
+    const a=last[0],z=last[last.length-1];
+    setSpot(UI.last,colOf(a),rowOf(a));
+    UI.last.style.setProperty('--nx',colOf(z)-colOf(a)+1);UI.last.style.setProperty('--ny',rowOf(z)-rowOf(a)+1);
+  }
+}
+// Adds the tiles still on the rack to where
+function drawRack(mine,where){
+  const order=rackOrder(),swap=S.mode==='swap';
+  UI.slots.forEach((el,j)=>{
+    const t=rackTile(order[j]);
+    if(!t||held(t.id)||S.put.some(x=>x.id===t.id)||(S.ask&&S.ask.id===t.id))return patch(el,'rs gap','');
+    const on=swap?S.dsel.has(t.id):S.sel===t.id,at={'data-id':t.id,'aria-label':tileName(t),role:mine?'button':'img'};
+    if(mine)Object.assign(at,{'data-a':'rack',tabindex:0,'aria-pressed':on});
+    patch(el,`rs${on?swap?' dsel':' sel':''}`,rackFace(t),at);
+    where.set(t.id,el.firstChild);
+  });
+}
+// How far the middle of one box is from the middle of another
+const apart=(from,to)=>[from.left+from.width/2-to.left-to.width/2,from.top+from.height/2-to.top-to.height/2];
 // Slide an element from an old place to where it is now (FLIP)
 function slide(el,from,{dur=200,delay=0,fade=false}={}){
   el.getAnimations().forEach(a=>{if(a.id==='slide')a.cancel()});
-  const to=boxOf(el),dx=from.left+from.width/2-to.left-to.width/2,dy=from.top+from.height/2-to.top-to.height/2,s=Math.min(from.width/to.width,2.2);
+  const to=boxOf(el),[dx,dy]=apart(from,to),s=Math.min(from.width/to.width,2.2);
   if(Math.abs(dx)+Math.abs(dy)<2&&Math.abs(s-1)<.03)return;
   el.animate([{transform:`translate(${dx}px,${dy}px) scale(${s})`,opacity:fade?0:1},{transform:'none',opacity:1}],{id:'slide',duration:dur,delay,easing:'cubic-bezier(.3,.7,.3,1)',fill:'backwards'});
 }
@@ -785,7 +859,7 @@ function drawHint(mine){
   let main=S.log,note='',word=S.last&&S.last.w; // word: the one to link
   const ends=S.zeros>=5; // six turns in a row without points end the game
   if(S.msg)main=S.msg;
-  else if(!mine){main=`${P(S.cur)} is thinking…`;note=S.log}
+  else if(!mine){main=`${playerName(S.cur)} is thinking…`;note=S.log}
   else if(S.mode==='swap'){main='Tap the tiles you want to swap.';note=ends?'Swapping now ends the game.':'Swapping uses up your turn.'}
   else if(S.mode==='pass'){main='Skip your turn?';note=ends?'Passing now ends the game.':'You won’t score any points.'}
   else if(S.hint){const {w,as}=S.hint;word=w;main=`Hint: ${w}`;note=as?`Use your blank${as.length>1?'s':''} as ${[...as].join(' and ')}.`:''}
@@ -828,11 +902,16 @@ function drawActions(mine){
   // In both of these, Cancel sits where the finger just was, so a double tap can't confirm
   if(mine&&S.mode==='swap')html=b('unmode','Cancel')+b('swapGo',n?`Swap ${n}`:'Swap','',n?'':'disabled');
   else if(mine&&S.mode==='pass')html=b('unmode','Cancel')+b('passGo','Pass turn','');
-  else html=icon('swap','Swap',off||(canSwap()?'':'aria-disabled="true"'))+icon('pass','Pass',off)+b('play','Play','play',mine&&S.put.length?'':'disabled')+icon('try','Try it')+(S.put.length?icon('recall','Recall'):icon('hint','Hint',off));
+  else html=icon('swap','Swap',off||(canSwap()?'':'aria-disabled="true"'))+icon('pass','Pass',off)
+    +b('play','Play','play',mine&&S.put.length?'':'disabled')
+    +icon('try','Try it')+(S.put.length?icon('recall','Recall'):icon('hint','Hint',off));
   if(UI.keys.get(UI.acts)===html)return;
-  const f=UI.acts.contains(document.activeElement)?document.activeElement.dataset.a:null;
+  const focused=UI.acts.contains(document.activeElement)?document.activeElement.dataset.a:null;
   UI.keys.set(UI.acts,html);UI.acts.innerHTML=html;
-  if(f){const on=[...UI.acts.querySelectorAll('button:enabled')],t=on.find(x=>x.dataset.a===f)||on.find(x=>x.dataset.a==='unmode')||on[on.length-1];if(t)t.focus()} // keep keyboard focus
+  if(!focused)return;
+  // Keep the keyboard focus
+  const on=[...UI.acts.querySelectorAll('button:enabled')],t=on.find(x=>x.dataset.a===focused)||on.find(x=>x.dataset.a==='unmode')||on[on.length-1];
+  if(t)t.focus();
 }
 const drawAsk=()=>showSheet(UI.ask,!!S.ask&&S.screen==='play');
 // Open or close a bottom sheet. Nothing behind it can be used while it is open.
@@ -852,8 +931,8 @@ function drawBadge(){
   setText(b,'+'+r.score);
   // Try every spot on the board: never over a placed tile, best over no tile at all, close to an end of the word
   const w=b.offsetWidth/(UI.cells[1].offsetLeft-UI.cells[0].offsetLeft),put=new Set(tiles.map(t=>t.pos)),c=r.words[0].cells,down=c[1]-c[0]>1;
-  const col=q=>q%SIZE,row=q=>q/SIZE|0,z=c[c.length-1],mid=down?.5-w/2:0;
-  const ends=[[down?col(z)+mid:col(z)+1,down?row(z)+1:row(z),0],[down?col(c[0])+mid:col(c[0])-w,down?row(c[0])-1:row(c[0]),.5]];
+  const a=c[0],z=c[c.length-1],mid=.5-w/2;
+  const ends=down?[[colOf(z)+mid,rowOf(z)+1,0],[colOf(a)+mid,rowOf(a)-1,.5]]:[[colOf(z)+1,rowOf(z),0],[colOf(a)-w,rowOf(a),.5]]; // x, y, extra cost
   let best={cost:1e9};
   for(let y=0;y<SIZE;y++)for(let k=0;k/4<SIZE-w+.25;k++){
     const x=Math.min(k/4,SIZE-w);
@@ -862,7 +941,7 @@ function drawBadge(){
     for(let q=Math.floor(x+.1);cost<best.cost&&q<x+w-.1;q++){const i=y*SIZE+q;cost+=put.has(i)?1e3:S.board[i]?2.5:0}
     if(cost<best.cost)best={x,y,cost};
   }
-  b.style.setProperty('--x',best.x);b.style.setProperty('--y',best.y);
+  setSpot(b,best.x,best.y);
 }
 
 // ---- Placing tiles ----
@@ -875,9 +954,11 @@ function place(id,pos){
   else S.put.push({id,pos,l:t.l,blank:false});
 }
 function takeBack(id){S.put=S.put.filter(x=>x.id!==id);S.msg=''}
-// A refused word: shake the message and the placed tiles
+// Say why something can't be done
+function refuse(msg){S.msg=msg;render();shake()}
+// Shake the message and the placed tiles
 function shake(){
-  if(RM())return;
+  if(lessMotion())return;
   for(const el of [UI.hint,...UI.board.querySelectorAll('.new')])el.animate([0,-5,5,-4,4,0].map(x=>({transform:`translateX(${x}px)`})),{duration:340});
 }
 Object.assign(ACT,{
@@ -897,23 +978,28 @@ Object.assign(ACT,{
   play(){
     if(!canPlace()||!S.put.length)return;
     const err=doMove({k:'play',tiles:S.put.map(t=>({...t}))});
-    if(err){S.msg=err;render();shake()}
+    if(err)refuse(err);
   },
   // A word from the rack alone. It may not fit on the board.
   hint(){
     if(!canPlace())return;
-    if(!DICT.ok){S.msg=dictErr();render();return shake()}
+    if(!DICT.ok)return refuse(dictErr());
     const h=randomWord(me().rack.map(t=>t.l),S.hint?S.hint.w:'')||S.hint; // the same word again if it is the only one
-    S.hint=h;S.msg=h?'':'Your tiles don’t spell any word on their own.';render();
-    if(!h)shake();
+    S.hint=h;
+    if(!h)return refuse('Your tiles don’t spell any word on their own.');
+    S.msg='';render();
   },
   recall(){if(!canPlace())return;S.put=[];S.sel=null;S.msg='';render()},
   swap(){
     if(!canPlace())return;
-    if(!canSwap()){S.msg='Swapping needs at least 7 tiles in the bag.';render();return shake()}
+    if(!canSwap())return refuse(NO_SWAP);
     S.put=[];S.sel=null;S.msg='';S.dsel.clear();S.mode='swap';render();
   },
-  swapGo(){if(!canPlace()||S.mode!=='swap')return;const err=doMove({k:'swap',ids:[...S.dsel]});if(err){S.msg=err;render();shake()}},
+  swapGo(){
+    if(!canPlace()||S.mode!=='swap')return;
+    const err=doMove({k:'swap',ids:[...S.dsel]});
+    if(err)refuse(err);
+  },
   pass(){if(!canPlace())return;S.sel=null;S.msg='';S.mode='pass';render()},
   passGo(){if(canPlace()&&S.mode==='pass')doMove({k:'pass'})},
   unmode(){if(!canPlace())return;S.mode=null;S.dsel.clear();S.msg='';render()},
@@ -949,13 +1035,22 @@ function drawTry(){
   if(UI.try.hidden)return;
   const [,spell,res,have,ends]=UI.try.firstChild.children,w=UI.word.map(t=>t.l).join(''),pick=UI.pick!==null;
   const ok=!pick&&w.length>1&&DICT.ok&&isWord(w),m=ok&&meaningOf(w);
-  const tile=(t,a,face,x='')=>`<button class="tb" data-a="${a}" data-id="${t.id}" aria-label="${tileName(t)}${x}">${face}</button>`;
-  patch(spell,'spell',UI.word.map(t=>tile(t,'tryBack',t.blank?`<div class="rt blank${ok?' new':''}">${faceHTML(t)}</div>`:bigTile(t.l,ok?'new':''),', tap to take back')).join(''),{role:'group','aria-label':'Your word'});
-  patch(have,`have${pick?' picking':''}`,pick?abc('tryLetter'):rackOrder().map(id=>UI.word.some(t=>t.id===id)?'<button class="tb" disabled aria-hidden="true"></button>':tile(rackTile(id),'tryTile',bigTile(rackTile(id).l))).join(''),{role:'group','aria-label':pick?'Letters':'Your tiles'});
+  const tile=(t,act,face,note='')=>`<button class="tb" data-a="${act}" data-id="${t.id}" aria-label="${tileName(t)}${note}">${face}</button>`;
+
+  // The word so far
+  const spelled=t=>t.blank?`<div class="rt blank${ok?' new':''}">${faceHTML(t)}</div>`:bigTile(t.l,ok?'new':'');
+  patch(spell,'spell',UI.word.map(t=>tile(t,'tryBack',spelled(t),', tap to take back')).join(''),{role:'group','aria-label':'Your word'});
+
+  // The tiles left, or the letters for a blank
+  const left=id=>UI.word.some(t=>t.id===id)?'<button class="tb" disabled aria-hidden="true"></button>':tile(rackTile(id),'tryTile',bigTile(rackTile(id).l));
+  if(pick)patch(have,'have picking',abc('tryLetter'),{role:'group','aria-label':'Letters'});
+  else patch(have,'have',rackOrder().map(left).join(''),{role:'group','aria-label':'Your tiles'});
   patch(ends,'ends',pick?'<button class="ghost" data-a="tryNoPick">Cancel</button>':`<button class="ghost" data-a="tryClear" ${w?'':'disabled'}>Clear</button><button data-a="noTry">Done</button>`);
-  const b=document.createElement('b');
+
+  // Is it a word, and what does it mean?
+  const b=document.createElement('b'),more=m?meaningLine(w,m):ok&&MEAN.map?['We don’t have a meaning for this one.']:[];
   b.textContent=pick?'Pick a letter for the blank.':!DICT.ok?dictErr():w.length<2?'Tap your tiles to spell a word.':ok?`${w} is a word!`:`${w} isn’t in the word list.`;
-  const more=m?meaningLine(w,m):ok&&MEAN.map?['We don’t have a meaning for this one.']:[],key=b.textContent+more.length;
+  const key=b.textContent+more.length;
   if(UI.keys.get(res)!==key){UI.keys.set(res,key);res.className=`res${ok?' yes':''}`;res.replaceChildren(b,...more)} // only when new, so it isn’t read out twice
   if(!UI.try.contains(document.activeElement))(have.querySelector('button:enabled')||UI.try.firstChild).focus({preventScroll:true}); // the tapped tile is gone
 }
@@ -983,14 +1078,20 @@ document.addEventListener('keydown',e=>{
   if(!boardShown()||dragging())return;
   if(!UI.mean.hidden){if(e.key==='Escape')ACT.noMeaning();return}
   if(!UI.try.hidden){if(e.key==='Escape')UI.pick===null?ACT.noTry():ACT.tryNoPick();return}
-  if(e.key==='Escape'){if(S.ask)return ACT.noLetter();if(S.mode)return ACT.unmode();if(S.sel!==null){S.sel=null;render()}return}
+  if(e.key==='Escape'){
+    if(S.ask)ACT.noLetter();
+    else if(S.mode)ACT.unmode();
+    else if(S.sel!==null){S.sel=null;render()}
+    return;
+  }
   const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key],t=e.target;
   if(!d||S.ask||!t.classList)return;
   if(t.classList.contains('cell')){
     e.preventDefault();
-    let x=+t.dataset.p%SIZE,y=+t.dataset.p/SIZE|0;
-    do{x+=d[0];y+=d[1]}while(x>=0&&x<SIZE&&y>=0&&y<SIZE&&!UI.cells[y*SIZE+x].hasAttribute('tabindex'));
-    if(x>=0&&x<SIZE&&y>=0&&y<SIZE)UI.cells[y*SIZE+x].focus();
+    let x=colOf(+t.dataset.p),y=rowOf(+t.dataset.p);
+    const cell=()=>x>=0&&x<SIZE&&y>=0&&y<SIZE?UI.cells[y*SIZE+x]:null;
+    do{x+=d[0];y+=d[1]}while(cell()&&!cell().hasAttribute('tabindex'));
+    if(cell())cell().focus();
   }else if(t.classList.contains('rs')){
     e.preventDefault();
     if(d[1]){const c=UI.cells[UI.roam];if(d[1]<0&&c.hasAttribute('tabindex'))c.focus();return}
@@ -1003,14 +1104,15 @@ document.addEventListener('keydown',e=>{
 // They live inside the board, so they disappear with it if the screen changes.
 async function animateMove(m){
   const g=S;
-  if(m.k!=='play'||!boardShown()||RM())return;
-  const root=UI.root,from=boxOf(UI.bars[S.cur===view()?1:0].firstChild),tiles=m.tiles.filter(t=>UI.cells[t.pos]&&LETTERS[t.l]).sort((a,b)=>a.pos-b.pos);
+  if(m.k!=='play'||!boardShown()||lessMotion())return;
+  const root=UI.root,from=boxOf(UI.bars[S.cur===view()?1:0].firstChild);
+  const tiles=m.tiles.filter(t=>UI.cells[t.pos]&&LETTERS[t.l]).sort((a,b)=>a.pos-b.pos);
   if(!tiles.length)return;
   const dur=460,gap=Math.min(130,540/tiles.length),els=tiles.map((t,i)=>{
-    const el=document.createElement('div'),to=boxOf(UI.cells[t.pos]);
-    el.className=`cell tile fly${t.blank?' blank':points(t)>9?' ten':''}`;el.innerHTML=faceHTML(t);
-    el.style.setProperty('--x',t.pos%SIZE);el.style.setProperty('--y',t.pos/SIZE|0);UI.over.appendChild(el);
-    el.animate([{transform:`translate(${from.left+from.width/2-to.left-to.width/2}px,${from.top+from.height/2-to.top-to.height/2}px) scale(.6)`,opacity:0},{opacity:1,offset:.25},{transform:'none',opacity:1}],{duration:dur,delay:i*gap,easing:'cubic-bezier(.3,.7,.3,1)',fill:'backwards'});
+    const el=document.createElement('div'),[dx,dy]=apart(from,boxOf(UI.cells[t.pos]));
+    el.className='cell tile fly'+faceClass(t);el.innerHTML=faceHTML(t);
+    setSpot(el,colOf(t.pos),rowOf(t.pos));UI.over.appendChild(el);
+    el.animate([{transform:`translate(${dx}px,${dy}px) scale(.6)`,opacity:0},{opacity:1,offset:.25},{transform:'none',opacity:1}],{duration:dur,delay:i*gap,easing:'cubic-bezier(.3,.7,.3,1)',fill:'backwards'});
     return el;
   });
   // A timer, not animation.finished: that one can stall while the page is in the background
@@ -1024,16 +1126,17 @@ function clearFx(){
 
 // ---- Long-press tip ----
 const tipEl=document.createElement('div');tipEl.className='tip';document.body.appendChild(tipEl);
-let lpTimer=null,lpFired=false;
+let lpTimer=null,lpFired=false; // lp = long press
+// [title, text, meaning], or null for no tip
 function tipText(el){
   if(el.classList.contains('rs')){
     const t=rackTile(+(el.dataset.id??-1));
     return !t?null:t.l==='?'?['Blank','Can be any letter. Scores 0.']:[t.l,plural(points(t),'point')];
   }
-  const p=+el.dataset.p,n=S.put.find(x=>x.pos===p),t=S.board[p]||n,b=PREM[BONUS[p]];
-  if(S.last&&S.last.cells.includes(p))return [S.last.w,`${plural(S.last.score,'point')}, played by ${isMe(S.last.by)?'you':P(S.last.by)}`,meaningOf(S.last.w)];
-  if(t){const on=n&&b?` On a ${b[1].toLowerCase()} square.`:'';return t.blank?['Blank',`Used as ${t.l}. Scores 0.${on}`]:[t.l,`${plural(points(t),'point')}.${on}`]}
-  return p===CENTER?['Center star','The first word must cover it. Doubles the word.']:b?[b[1],b[2]]:null;
+  const p=+el.dataset.p,n=S.put.find(x=>x.pos===p),t=S.board[p]||n,b=BONUS_INFO[BONUS[p]];
+  if(S.last&&S.last.cells.includes(p))return [S.last.w,`${plural(S.last.score,'point')}, played by ${isMe(S.last.by)?'you':playerName(S.last.by)}`,meaningOf(S.last.w)];
+  if(t){const on=n&&b?` On a ${b.name.toLowerCase()} square.`:'';return t.blank?['Blank',`Used as ${t.l}. Scores 0.${on}`]:[t.l,`${plural(points(t),'point')}.${on}`]}
+  return p===CENTER?['Center star','The first word must cover it. Doubles the word.']:b?[b.name,b.text]:null;
 }
 function showTip(el){
   const s=tipText(el);if(!s)return;
@@ -1050,7 +1153,10 @@ function hideTip(){clearTimeout(lpTimer);tipEl.style.display='none'}
 document.addEventListener('contextmenu',e=>{if(e.target.closest('.rs,.cell'))e.preventDefault()});
 
 // ---- Drag and drop ----
-// drag: {g: game, id: tile, tile, pid: pointer, active, board: picked up from the board, hover: square it would land on, slot: rack place it would take, geo: cached sizes}
+// drag: g = game, id = tile id, tile = the tile, el = what follows the finger, pid and type = the pointer,
+// board = picked up from the board, active = moved far enough to be a drag, far = how far it got,
+// x0,y0 = where it started, x,y = where it is, ox,oy = finger to the middle of the tile,
+// hover = square it would land on, slot = rack place it would take, geo = cached sizes, ready = drawn since the last redraw
 let drag=null,dragEnded=false;
 const held=id=>dragging()&&drag.id===id;
 // True right after a drag or a long-press, so the click that follows isn't also a tap
@@ -1085,10 +1191,15 @@ document.addEventListener('pointerdown',e=>{
   else{
     // Squares are small: grab the closest placed tile near the finger
     let near=boxOf(el).width*.95;
-    for(const t of S.put){const r=boxOf(UI.cells[t.pos]),far=Math.hypot(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2);if(far<near){near=far;id=t.id;box=r}}
+    for(const t of S.put){
+      const r=boxOf(UI.cells[t.pos]),far=Math.hypot(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2);
+      if(far<near){near=far;id=t.id;box=r}
+    }
     if(id===null)return;
   }
-  drag={g:S,id,pid:e.pointerId,type:e.pointerType,board:el.classList.contains('cell'),active:false,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,far:0,ox:e.clientX-box.left-box.width/2,oy:e.clientY-box.top-box.height/2,hover:null,slot:null,geo:null};
+  const x=e.clientX,y=e.clientY;
+  drag={g:S,id,pid:e.pointerId,type:e.pointerType,board:el.classList.contains('cell'),active:false,
+    x0:x,y0:y,x,y,far:0,ox:x-box.left-box.width/2,oy:y-box.top-box.height/2,hover:null,slot:null,geo:null};
 },true);
 document.addEventListener('pointermove',e=>{
   if(!drag||e.pointerId!==drag.pid)return;
@@ -1128,7 +1239,7 @@ function moveDrag(){
   if(slot!==d.slot||!d.ready)shiftRack(slot);
   if(hover!==d.hover||!d.ready){
     d.hover=hover;UI.drop.hidden=hover===null;
-    if(hover!==null){UI.drop.style.setProperty('--x',hover%SIZE);UI.drop.style.setProperty('--y',hover/SIZE|0)}
+    if(hover!==null)setSpot(UI.drop,colOf(hover),rowOf(hover));
     drawBadge();
   }
   d.slot=slot;d.ready=true;
@@ -1163,21 +1274,19 @@ function endDrag(e){
   d.x=e.clientX;d.y=e.clientY;moveDrag();
   UI.from={id:d.id,box:boxOf(d.el.firstChild)};
   const {hover,slot}=d;
+  drag=null;d.el.remove();
   if(slot!==null){
     const ids=rackOrder().filter(id=>id!==d.id);ids.splice(slot,0,d.id);
-    drag=null;d.el.remove();setOrder(ids);takeBack(d.id);
-  }else{
-    drag=null;d.el.remove();
-    if(hover!==null&&S.screen==='play')place(d.id,hover);
-    else if(S.put.some(t=>t.id===d.id))takeBack(d.id); // dragged off the board
-  }
+    setOrder(ids);takeBack(d.id);
+  }else if(hover!==null&&S.screen==='play')place(d.id,hover);
+  else if(S.put.some(t=>t.id===d.id))takeBack(d.id); // dragged off the board
   render();
 }
 document.addEventListener('pointerup',endDrag);
 document.addEventListener('pointercancel',endDrag);
 // Only #app counts: the tile gives up its own capture when the drag starts
 document.addEventListener('lostpointercapture',e=>{if(UI&&e.target===UI.app)endDrag(e)},true);
-addEventListener('resize',()=>{if(dragging()){drag.geo=null}});
+addEventListener('resize',()=>{if(dragging())drag.geo=null});
 
 // ---- Computer player: settings ----
 // Change these numbers to make the levels weaker or stronger.
@@ -1212,6 +1321,7 @@ const AI_KEEP={
 // ---- Computer player: move finder ----
 // Finds every legal play. Going across and down use the same code: each direction has its own
 // copy of the board ("view"), and the down copy is flipped so its columns become rows.
+// This is the slow part, so it uses flat arrays. 15 is SIZE and 225 is SQUARES.
 const aiView=()=>({
   L:new Uint8Array(225),   // letter on each square, 1-26, 0 = empty
   P:new Uint8Array(225),   // points of that tile
@@ -1220,7 +1330,7 @@ const aiView=()=>({
   S:new Int16Array(225),   // points of the tiles in the crossing word, -1 = no crossing word
 });
 const AI_V=[aiView(),aiView()],AI_FLIP=Uint8Array.from({length:225},(_,k)=>k%15*15+(k/15|0));
-const AI_PTS=Uint8Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ?',l=>LETTERS[l][0]);
+const AI_PTS=Uint8Array.from(ABC+'?',l=>LETTERS[l][0]);
 const AI_LX=Uint8Array.from(BONUS,b=>LETTER_X[b]||1),AI_WX=Uint8Array.from(BONUS,b=>WORD_X[b]||1); // the same when flipped
 const AI_CNT=new Int8Array(27),AI_STEP=new Uint8Array(27); // rack letters, and each letter's step in the rack code (see aiRack)
 const AI_AT=new Uint8Array(8),AI_LET=new Uint8Array(8),AI_BLANK=new Uint8Array(8); // tiles of the play being built
@@ -1357,11 +1467,12 @@ function aiKeepTable(cnt){
   go(0,0,0,0,0,0);
   return out;
 }
-const aiCount=rack=>{const c=new Uint8Array(27);for(const t of rack)c[t.l==='?'?26:t.l.charCodeAt(0)-65]++;return c};
+const aiCount=rack=>{const c=new Uint8Array(27);for(const t of rack)c[letterNo(t.l)]++;return c};
+const aiMine=g=>aiCount(g.pl[g.cur].rack);
 // Tiles the computer can't see (the bag and the rival's rack together): fair, any player can count this
 function aiUnseen(g){
-  const c=Int8Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ?',l=>LETTERS[l][1]),mine=aiCount(g.pl[g.cur].rack);
-  for(const t of g.board)if(t)c[t.blank?26:t.l.charCodeAt(0)-65]--;
+  const c=Int8Array.from(ABC+'?',l=>LETTERS[l][1]),mine=aiMine(g);
+  for(const t of g.board)if(t)c[t.blank?26:letterNo(t.l)]--;
   return c.map((n,l)=>Math.max(0,n-mine[l]));
 }
 
@@ -1417,13 +1528,13 @@ async function aiBest(g,cnt,rate,keep=1){
 // Six turns without points end the game, so stop swapping before that.
 function aiSwap(g,table,play){
   if(!canSwap()||g.zeros>=(play?4:6))return null;
-  const cnt=aiCount(g.pl[g.cur].rack);
+  const cnt=aiMine(g);
   let v=-Infinity,code=0;
   for(let c=1,n=[...cnt].reduce((s,x)=>s*(x+1),1);c<n;c++)if(table[c]>v){v=table[c];code=c}
   const ids=[];
   for(let l=0;l<27;l++){
     let u=code%(cnt[l]+1);code=code/(cnt[l]+1)|0;
-    for(const t of g.pl[g.cur].rack)if(u&&(t.l==='?'?26:t.l.charCodeAt(0)-65)===l){ids.push(t.id);u--}
+    for(const t of g.pl[g.cur].rack)if(u&&letterNo(t.l)===l){ids.push(t.id);u--}
   }
   return {v,move:{k:'swap',ids}};
 }
@@ -1436,12 +1547,12 @@ const aiStuck=g=>{const r=g.pl[g.cur].rack.filter(t=>t.l!=='?'),v=r.filter(t=>'A
 // Easy and normal: first the words they noticed, then any they know, then (rather than pass) anything legal
 async function aiEasy(g){
   const E=AI_EASY,seed=aiSeed(),goal=E.aim[0]+Math.random()*(E.aim[1]-E.aim[0]);
-  const [b]=await aiBest(g,aiCount(g.pl[g.cur].rack),(score,rare,n,code,node,len)=>
+  const [b]=await aiBest(g,aiMine(g),(score,rare,n,code,node,len)=>
     rare===1?(aiLuck(node,seed)<E.spot[len]?0:-1000)-Math.abs(score-goal):-2000*rare-score);
   return aiFinish(g,b,E,1);
 }
 async function aiNormal(g){
-  const N=AI_NORMAL,seed=aiSeed(),mine=aiCount(g.pl[g.cur].rack);
+  const N=AI_NORMAL,seed=aiSeed(),mine=aiMine(g);
   const [b]=await aiBest(g,mine,(score,rare,n,code,node,len)=>{
     if(rare===3)return -9000-score;
     if(aiLuck(node,seed)>=N.spot[len]*(rare===2?N.less:1))return -1000*rare-score;
@@ -1452,14 +1563,14 @@ async function aiNormal(g){
 }
 function aiFinish(g,b,set,knows){
   if(!b||b.rare>knows||(b.score<set.swapBelow&&aiStuck(g))){
-    const s=aiSwap(g,aiKeepTable(aiCount(g.pl[g.cur].rack)),b);
+    const s=aiSwap(g,aiKeepTable(aiMine(g)),b);
     if(s)return s.move;
   }
   return b?aiPlay(g,b.tiles):{k:'pass'};
 }
 // Hard: points now plus the value of the tiles kept, then a look ahead at the best few
 async function aiHard(g){
-  const mine=aiCount(g.pl[g.cur].rack),his=aiUnseen(g),stop=performance.now()+AI_HARD.ms;
+  const mine=aiMine(g),his=aiUnseen(g),stop=performance.now()+AI_HARD.ms;
   // Empty bag: the unseen tiles are the rival's rack
   if(!g.bag.length&&aiSize(his)<=RACK)return aiEnd(g,mine,his,stop);
   const table=aiKeepTable(mine),top=await aiBest(g,mine,(score,rare,n,code)=>score+table[code],AI_HARD.look);
@@ -1485,7 +1596,7 @@ async function aiAhead(g,his,top,stop){
   try{
     for(;;n++){
       const rack=new Uint8Array(27),got=[];
-      for(const l of mix(hidden,Math.random).slice(0,RACK))rack[l]++;
+      for(const l of shuffle(hidden,Math.random).slice(0,RACK))rack[l]++;
       const table=aiKeepTable(rack);
       for(const m of top){
         aiLay(m.tiles,true);
@@ -1566,15 +1677,17 @@ async function aiEnd(g,mine,his,stop){
 const TRYSTERO='https://cdn.jsdelivr.net/npm/trystero@0.26.0/+esm';
 const APP_ID='makewords-online-v1';
 // key = secret shared by the two players. peer = the rival's connection id, null while they're away.
+// seen = everyone in the room, by connection id. sync = comparing moves. ack = the rival has the game we dealt.
+// back = this page was reloaded. saved = the last state saved. gap = time until the next retry.
 const newNet=()=>({on:false,code:'',host:false,key:'',peer:null,room:null,msg:null,seen:{},bye:false,sync:false,ack:false,back:false,saved:'',gap:12000});
+// These outlive a room. tok = goes up to cancel a join. mute = don't send or save. left = the last room closing.
+// q = the rival's moves, in order. hq = everything from the room, in order.
 const NET={...newNet(),lib:null,tok:0,tries:0,mute:false,left:null,timer:0,away:0,q:Promise.resolve(),hq:Promise.resolve()};
 
 // ---- Online: room name ----
 // Up to 8 letters/digits, uppercase. The last one typed is remembered.
 const ROOM_KEY='makewordsRoom',ROOM_MAX=8;
 const cleanRoom=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,ROOM_MAX);
-function loadRoom(){try{return cleanRoom(localStorage.getItem(ROOM_KEY))}catch(e){return ''}}
-function saveRoom(r){try{localStorage.setItem(ROOM_KEY,r)}catch(e){}}
 // Drop anything that isn't a letter or digit as it's typed or pasted.
 // Case is left alone here (CSS shows it uppercase) so phone keyboards aren't disrupted mid-word.
 function filterRoomInput(e){
@@ -1600,7 +1713,7 @@ function cleanMove(m){
   const list=m.k==='play'?m.tiles:m.k==='swap'?m.ids:null;
   if(!Array.isArray(list)||!list.length||list.length>RACK)return null;
   if(m.k==='swap')return list.every(i=>isInt(i,0,99))?{k:'swap',ids:[...list]}:null;
-  if(!list.every(t=>t&&isInt(t.id,0,99)&&isInt(t.pos,0,SIZE*SIZE-1)&&typeof t.l==='string'&&/^[A-Z]$/.test(t.l)))return null;
+  if(!list.every(t=>t&&isInt(t.id,0,99)&&isInt(t.pos,0,SQUARES-1)&&typeof t.l==='string'&&/^[A-Z]$/.test(t.l)))return null;
   return {k:'play',tiles:list.map(t=>({id:t.id,pos:t.pos,l:t.l,...(t.blank===true?{blank:true}:{})}))};
 }
 function cleanMoves(a){
@@ -1626,11 +1739,11 @@ function cleanMsg(m){
 // ---- Online: saved game ----
 // Seed + first player + moves rebuild the whole game, so that's all we keep.
 const NET_KEY='makewordsOnline',NET_DAY=864e5;
-const randHex=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const toHex=bytes=>[...bytes].map(b=>b.toString(16).padStart(2,'0')).join('');
+const randHex=()=>toHex(crypto.getRandomValues(new Uint8Array(16)));
 const TAB=Math.random().toString(36).slice(2); // tells our save from one made by another tab
-function readNet(){try{return JSON.parse(localStorage.getItem(NET_KEY))}catch(e){return null}}
 function loadNet(){
-  const g=readNet();
+  const g=store.get(NET_KEY);
   if(!g||g.v!==2||typeof g.host!=='boolean'||!isSeed(g.seed)||!isInt(g.first,0,1)||!isHex(g.key,32))return null;
   const moves=cleanMoves(g.moves),code=cleanRoom(g.code);
   return moves&&code&&code===g.code?{...g,moves}:null;
@@ -1640,16 +1753,17 @@ function loadNet(){
 function netParked(){const g=loadNet();return g&&(g.out||!(Date.now()-g.at<NET_DAY))?g:null}
 function clearNet(){
   NET.saved='';
-  const g=readNet();
+  const g=store.get(NET_KEY);
   if(g&&typeof g.tab==='string'&&g.tab!==TAB)return; // another tab is playing this one
-  try{localStorage.removeItem(NET_KEY)}catch(e){}
+  store.drop(NET_KEY);
 }
 function netSave(){
   if(NET.mute||!NET.key)return;
   if(S.end)return clearNet(); // finished games don't resume
   const sig=S.gid+':'+S.moves.length;
   if(sig===NET.saved)return; // called on every redraw; only a new move needs saving
-  try{localStorage.setItem(NET_KEY,JSON.stringify({v:2,at:Date.now(),tab:TAB,code:NET.code,host:NET.host,seed:S.gid,first:S.first,key:NET.key,moves:S.moves}));NET.saved=sig}catch(e){}
+  const g={v:2,at:Date.now(),tab:TAB,code:NET.code,host:NET.host,seed:S.gid,first:S.first,key:NET.key,moves:S.moves};
+  if(store.set(NET_KEY,g))NET.saved=sig;
 }
 // Replay a move list from the start. Returns false if a move doesn't fit.
 function rebuild(seed,first,moves){
@@ -1663,10 +1777,11 @@ function rebuild(seed,first,moves){
 // Called at start-up and from the menu. Returns true if an online game takes over the screen.
 function netResume(){
   const g=loadNet();
-  if(!g||!isSecureContext){try{localStorage.removeItem(NET_KEY)}catch(e){}return false}
+  if(!g||!isSecureContext){store.drop(NET_KEY);return false}
   Object.assign(NET,newNet(),{on:true,code:g.code,host:g.host,key:g.key,ack:true,back:true});
-  try{localStorage.setItem(NET_KEY,JSON.stringify({...g,at:Date.now(),tab:TAB,out:false}))}catch(e){} // the save is this tab's now
-  const s=S={screen:'gone',why:'back'};render();
+  store.set(NET_KEY,{...g,at:Date.now(),tab:TAB,out:false}); // the save is this tab's now
+  openPage('gone',{why:'back'});
+  const s=S;
   (async()=>{
     await DICT.ready;
     if(S!==s)return; // exited meanwhile
@@ -1694,7 +1809,6 @@ function tx(data,id=NET.peer){
 function shareMove(m){
   if(S.online&&!NET.mute&&isMe(S.cur))tx({k:'move',g:S.gid,t:S.turn,m});
 }
-const netHere=()=>!!NET.peer;
 // Close the room without saying bye
 function netClose(){
   NET.tok++;clearTimeout(NET.timer); // tok cancels a join that is still loading
@@ -1707,15 +1821,15 @@ function netLeave(){tx({k:'bye'});netClose();clearNet()}
 function netExit(){
   if(S.end)tx({k:'bye'});
   else if(NET.key){
-    const g=readNet();
-    if(g&&g.tab===TAB)try{localStorage.setItem(NET_KEY,JSON.stringify({...g,out:true}))}catch(e){}
+    const g=store.get(NET_KEY);
+    if(g&&g.tab===TAB)store.set(NET_KEY,{...g,out:true});
   }
   netClose();
 }
 function netOpen(code,host){
   netClose();
   Object.assign(NET,{on:true,code,host});
-  S={screen:'lobby',status:'Connecting…'};render();
+  openPage('lobby',{status:'Connecting…'});
   // Trystero needs the browser's crypto API (https:// pages and localhost only)
   if(!isSecureContext)return lobbyStatus('Online play only works on a secure (https) page.');
   netJoin();
@@ -1740,7 +1854,9 @@ async function netJoin(){
   const room=NET.room=lib.joinRoom({appId:APP_ID,maxReceiveBytes:2e5},NET.code),live=()=>NET.room===room;
   NET.msg=room.makeAction('msg');
   lobbyStatus(NET.host?'Waiting for your friend to join…':'Looking for the game…');
-  if(!NET.host)setTimeout(()=>{if(live()&&S.screen==='lobby'&&!NET.peer&&!S.found)lobbyStatus('Still looking… Check the room name, and that your friend has created the game and is still waiting.')},20000);
+  if(!NET.host)setTimeout(()=>{
+    if(live()&&S.screen==='lobby'&&!NET.peer&&!S.found)lobbyStatus('Still looking… Check the room name, and that your friend has created the game and is still waiting.');
+  },20000);
   // hq handles joins, messages and leaves strictly in the order they came
   const next=f=>{NET.hq=NET.hq.then(()=>live()&&f()).catch(e=>console.error(e))};
   NET.msg.onMessage=(m,{peerId})=>next(()=>netGet(m,peerId));
@@ -1758,7 +1874,11 @@ const waiting=()=>NET.on&&S.screen==='gone'&&(S.why==='wait'||S.why==='back');
 // Soon at first (relays may still be reconnecting), then about once a minute.
 function retryLater(){
   clearTimeout(NET.timer);
-  NET.timer=setTimeout(()=>{if(!waiting())return;NET.gap=Math.min(NET.gap*2,6e4);if(document.hidden)retryLater();else netJoin()},NET.gap*(1+Math.random()*.3));
+  NET.timer=setTimeout(()=>{
+    if(!waiting())return;
+    NET.gap=Math.min(NET.gap*2,6e4);
+    if(document.hidden)retryLater();else netJoin();
+  },NET.gap*(1+Math.random()*.3));
 }
 // Back from the background or offline: make sure the link still works
 async function netCheck(){
@@ -1783,7 +1903,7 @@ addEventListener('beforeunload',()=>setTimeout(netCheck,1500)); // Trystero leav
 // Both connection ids are in the hash, so a third browser can't pass on someone else's answer.
 async function proof(n,from,to){
   const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode([NET.key,n,from,to].join('|')));
-  return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+  return toHex(new Uint8Array(b));
 }
 async function netGet(raw,id){
   const m=cleanMsg(raw),s=NET.seen[id];
@@ -1828,7 +1948,7 @@ function canStart(id,s){
 }
 function roomTaken(){
   netClose();
-  S={screen:'online',form:'host',err:'Someone else is using this room name. Try another name.'};render();
+  openPage('online',{form:'host',err:'Someone else is using this room name. Try another name.'});
 }
 
 // ---- Online: play ----
@@ -1859,8 +1979,7 @@ function askSync(){tx({k:'sync',g:S.gid,n:S.moves.length})}
 function goOn(){
   NET.sync=NET.back=false;
   if(S.end)return render(); // brings back the rematch button
-  if(S.screen!=='gone')return;
-  S.screen=isMe(S.cur)?'play':'ai';render();
+  if(S.screen==='gone')showTurn();
 }
 // The waiting page. The game under it, and any tiles placed this turn, stay as they are.
 function showGone(why){NET.gap=12000;S.screen='gone';S.why=why;clearFx();render();if(waiting())retryLater()}
@@ -1875,7 +1994,7 @@ function peerLeft(id){
 // Stop for good, with a message. For 'tab' the save stays, as the other tab uses it.
 function netEnd(why){
   netClose();if(why!=='tab')clearNet();
-  clearFx();S={screen:'gone',why};render();
+  clearFx();openPage('gone',{why});
 }
 // The two games no longer match. Tell the rival, so they don't wait for nothing.
 function netBroken(){tx({k:'bad'});netEnd(DICT.ok?'bad':'dict')}
@@ -1890,10 +2009,9 @@ function applyMove(m){
 // The play as it will land, or null if it isn't allowed. Never animate a move we'd refuse.
 function goodPlay(m){
   if(m.k!=='play')return null;
-  const tiles=m.tiles.map(x=>{const t=me().rack.find(t=>t.id===x.id);return t&&(t.l==='?'||t.l===x.l)?{id:x.id,pos:x.pos,l:x.l,...(t.l==='?'?{blank:true}:{})}:null});
-  return !tiles.includes(null)&&checkPlay(S.board,tiles).ok?{k:'play',tiles}:null;
+  const tiles=rackTiles(me().rack,m.tiles);
+  return tiles&&checkPlay(S.board,tiles).ok?{k:'play',tiles}:null;
 }
-const hold=async g=>{while(S===g&&paused()&&!NET.bye)await wait(300)};
 // These run one at a time, in order (NET.q)
 const GOT={
   start(m,id,s){
@@ -1932,12 +2050,12 @@ const GOT={
     const g=S,ok=()=>S===g&&S.online&&!S.end&&S.gid===m.g&&S.turn===m.t&&!isMe(S.cur);
     if(S.online&&S.gid===m.g&&m.t>S.turn)return askSync(); // we missed one
     if(!ok())return;
-    await DICT.ready;await hold(g);
+    await DICT.ready;await unpaused(g);
     if(!ok())return;
     const play=S.screen==='ai'&&!document.hidden&&!NET.bye&&goodPlay(m.m);
     if(play){
       await Promise.race([safeAnimate(play),wait(6000)]); // a stuck animation must not stop the game
-      await hold(g);
+      await unpaused(g);
       if(!ok())return;
     }
     applyMove(m.m);
@@ -1960,7 +2078,7 @@ Object.assign(SCREENS,{
     if(!S.form)return `<div class="overlay"><h1>Play online</h1><p>Create a game and tell a friend the room name, or join the room a friend created.</p><button data-a="host">Create a game</button><button data-a="join">Join game</button><button class="ghost" data-a="menu">Back</button></div>`;
     const host=S.form==='host';
     return `<div class="overlay"><h1>${host?'Create a game':'Join game'}</h1><p>${host?'Pick a room name, up to 8 letters or numbers. Tell your friend so they can join.':'Type the room name your friend created.'}</p>
-      <input id="code" class="code-in" maxlength="${ROOM_MAX}" placeholder="ROOM" value="${S.typed??loadRoom()}" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room name">
+      <input id="code" class="code-in" maxlength="${ROOM_MAX}" placeholder="ROOM" value="${S.typed??cleanRoom(store.get(ROOM_KEY))}" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room name">
       ${S.err?`<p class="err">${S.err}</p>`:''}<button data-a="go">${host?'Create':'Join'}</button><button class="ghost" data-a="online">Back</button></div>`;
   },
   lobby:()=>`<div class="overlay"><p class="label">Room name</p><h1 class="code">${NET.code}</h1><p aria-live="polite">${S.status}</p>
@@ -1970,17 +2088,31 @@ Object.assign(SCREENS,{
     return `<div class="overlay"><h1>${h}</h1><p aria-live="polite">${t}</p>${waiting()?exitBtn(S.why==='back'?'Cancel':undefined)+endLink():'<button data-a="menu">Main menu</button>'}</div>`;
   },
 });
-const pickForm=form=>{S={screen:'online',form};render();$('#code').focus()};
+const pickForm=form=>{openPage('online',{form});$('#code').focus()};
 Object.assign(ACT,{
   // A saved game comes first: a new one can only start once it's finished or ended
-  online(){if(netParked()&&netResume())return;S={screen:'online'};render()},
+  online(){if(!(netParked()&&netResume()))openPage('online')},
   host(){pickForm('host')},
   join(){pickForm('join')},
   go(){
     const host=S.form==='host',code=cleanRoom($('#code').value);
     if(!code){S.typed='';S.err='Type a room name, using letters and numbers.';render();return $('#code').focus()}
-    saveRoom(code);netOpen(code,host);
+    store.set(ROOM_KEY,code);netOpen(code,host);
   },
+});
+
+// ---- Start up ----
+// Runs once the whole page is read, because the word list sits at the end of the file.
+document.addEventListener('DOMContentLoaded',()=>{
+  DICT.ready=loadDict().catch(e=>{console.error(e);DICT.failed=true});
+  DICT.ready.then(()=>{
+    if(S&&S.pl)render();
+    setTimeout(async()=>{await loadMeanings();if(boardShown()){drawHint(S.screen==='play');drawTry()}},1000); // meanings can wait
+  });
+  // Reopen the game that was being played, if any. Games the player exited wait on the menu.
+  if(!netParked()&&netResume())return;
+  for(const mode in SAVE_KEY){const g=loadGame(mode);if(g&&!g.out&&resumeGame(mode))return}
+  openPage('start');
 });
 </script>
 <!-- Word list, packed (gzip, base64). Format and licenses: see README.md. Includes words from SCOWL, Copyright 2000-2016 by Kevin Atkinson. -->

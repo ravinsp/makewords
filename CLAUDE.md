@@ -34,6 +34,7 @@ Words and meanings (never edit the packed lines by hand; details in README.md):
 
 ```sh
 node tools/words.js remove try < words.txt   # what would go; without "try" it takes them out
+node tools/words.js test                     # after changing the Word list section or the tools
 node tools/meanings.js pack                  # after editing tools/meanings.txt: checks it, then packs it
 ```
 
@@ -42,10 +43,13 @@ There is no test suite in the repo. Check changes in a browser at phone size wit
 ## How it works
 
 - `S` holds the whole game and the current screen. Change it, then call `render()`, which also saves the game.
+- `showTurn()` opens the screen for whoever's turn it is. `openPage(name)` leaves the game for a page such as the menu.
 - `SCREENS[name]()` returns the HTML of a full-screen page. The game itself (`play` and `ai` screens) is drawn by `renderGame()`. The `ai` screen means the other side is playing: the computer or the online rival.
 - Tappable elements carry `data-a="name"`, which runs `ACT[name](element)`.
 - Every move by every player goes through `doMove()`. It returns `''`, or the reason the move was refused.
 - `checkPlay()` holds the placing and scoring rules and changes nothing.
+- `refuse(message)` tells the player why something can't be done.
+- `store` is the only code that touches `localStorage`.
 
 ## Easy to break
 
@@ -55,6 +59,7 @@ There is no test suite in the repo. Check changes in a browser at phone size wit
 - **The board is patched, not rebuilt.** Replacing its elements would kill a drag in progress.
 - **Messages from the online rival aren't trusted.** They go through `cleanMsg()`, and nothing from them reaches `innerHTML` unchecked.
 - **A reload or an exit to the menu must not send `bye`.** Only End game ends an unfinished online game (`netLeave()`). Exiting keeps it to resume later (`netExit()`).
+- **The tools run two sections of `index.html`**, Word list and Word meanings, on their own. Keep those names, and don't use anything from other sections in them (`randomWord()`, which the tools don't call, is the exception).
 - **Changing the saved data?** Raise `SAVE_VER` (local games) or the `v` in `netSave()` and `loadNet()` (online games).
 - **No app versions.** Assume everyone is on the latest version. Don’t change `APP_ID` or add code to support older versions when the rules, the word list or the online messages change.
 - **The computer plays fair.** It must not look at the rival's rack or the order of the bag.

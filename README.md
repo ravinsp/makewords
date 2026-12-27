@@ -4,6 +4,16 @@ A 2-player crossword tile game for phones, made with AI. Play the computer, pass
 
 Live page: https://ravinsp.github.io/makewords/
 
+## Rules
+
+- 100 tiles, 7 on each rack, on a 15x15 board with double and triple letter and word squares.
+- Every word made in a turn must be in the word list. If one isn't, the play is refused and the player tries again; there is no lost turn.
+- Using all 7 tiles in one turn earns 50 extra points. Blanks score 0.
+- The Hint button suggests a random word the player's tiles can spell. It doesn't check whether the word fits on the board.
+- The Try it button lets a player spell a word with their own tiles, see whether it's in the word list, and read its meaning. It never changes the game, so it also works while the rival plays.
+- Swapping needs at least 7 tiles in the bag.
+- The game ends when the bag is empty and one player has no tiles left, or after six turns in a row without points. Players lose the points left on their rack, and a player who went out gains their rival's. If the scores are level, whoever led before that wins.
+
 ## Running locally
 
 There is no build step and no dependencies. Open `index.html` in a browser, or serve the folder:
@@ -17,16 +27,6 @@ Then open http://localhost:8000 in a browser.
 The only external resources are the Baloo 2 font from Google Fonts and, for online play only, the [Trystero](https://github.com/dmotz/trystero) library from jsDelivr (loaded when someone creates or joins an online game).
 
 It needs a browser from 2023 or later (iOS 16.4+), because the word list is unpacked with `DecompressionStream`.
-
-## Rules
-
-- 100 tiles, 7 on each rack, on a 15x15 board with double and triple letter and word squares.
-- Every word made in a turn must be in the word list. If one isn't, the play is refused and the player tries again; there is no lost turn.
-- Using all 7 tiles in one turn earns 50 extra points. Blanks score 0.
-- The Hint button suggests a random word the player's tiles can spell. It doesn't check whether the word fits on the board.
-- The Try it button lets a player spell a word with their own tiles, see whether it's in the word list, and read its meaning. It never changes the game, so it also works while the rival plays.
-- Swapping needs at least 7 tiles in the bag.
-- The game ends when the bag is empty and one player has no tiles left, or after six turns in a row without points. Players lose the points left on their rack, and a player who went out gains their rival's. If the scores are level, whoever led before that wins.
 
 ## Online play
 
@@ -48,9 +48,14 @@ Limits: it's made for casual play between friends. Both browsers hold the full g
 
 ```
 makewords/
-├── index.html    # The whole game: markup, CSS, JavaScript, the word list and the meanings in one file
-├── favicon.png   # Browser tab and home screen icon
-├── tools/        # Scripts for the word list and the meanings, and the meanings as plain text (not needed to play)
+├── index.html        # The whole game: CSS, JavaScript, the word list and the meanings in one file
+├── favicon.png       # Browser tab and home screen icon
+├── tools/            # Scripts for the word list and the meanings (not needed to play)
+│   ├── words.js      # Lists rare words, and takes words out
+│   ├── meanings.js   # Checks the meanings and packs them into index.html
+│   ├── meanings.txt  # The meanings as plain text
+│   └── shared.js     # What both scripts use
+├── CLAUDE.md         # Working rules, checks and pitfalls. Worth reading before changing the code.
 └── README.md
 ```
 
@@ -59,33 +64,42 @@ The script is plain JavaScript (no framework), split into sections marked with `
 ### Styles (`<style>`)
 
 - Color tokens on `:root`. Light mode only.
-- Mobile-first layout capped at 520px wide: rival's tiles left and score with the bag count and the exit button, board, your score with the message in the middle, rack, buttons.
+- Mobile-first layout capped at 520px wide. From top to bottom: the rival's bar (name, tiles left, bag count, score) with the exit button, the board, your bar with the message in it, the rack, the buttons. On a phone on its side, the board is on the left and the rest beside it.
 - The board's size comes from one CSS variable for the square size, so letters and corners scale with it.
 - Square and tile states: `.tw` `.dw` `.tl` `.dl` (bonus squares), `.tile`, `.new` (placed this turn), `.last` (last word played), `.blank`.
 
 ### Script sections
 
+In the order they appear in the file:
+
 | Section | What it does |
 | --- | --- |
+| **Helpers** | Small functions used everywhere. `store` reads and writes `localStorage`, and copes when it is full, blocked or damaged. |
 | **Tiles and board** | Letter points and counts (`LETTERS`) and the bonus squares (`BONUS`). |
 | **Word list** | Unpacks the list into a letter tree (`DICT`) once at start-up. `isWord()` looks a word up, and `randomWord()` picks one for the Hint button. |
-| **Word meanings** | Unpacked a second after start-up. `meaningOf()` gives a word’s meaning, or null. `baseWords()` is the endings rule (JUMPED: JUMP). |
+| **Word meanings** | Unpacked a second after the word list. `meaningOf()` gives a word’s meaning, or null. `baseWords()` is the endings rule (JUMPED: JUMP). |
 | **Rules** | `checkPlay(board, tiles)` checks a play and returns its words and score without changing anything. |
 | **Win stats** | Win counts per mode, in `localStorage` under `makewordsStats`. Draws aren't counted. |
 | **Saved game** | Games on this device are saved on every `render()`, one per mode (`makewordsGameAi`, `makewordsGameDuo`). A game left open reopens with the page. After *Save and exit* (`out`), its button on the menu resumes it. A mode's new game can only start once its saved one is finished or ended. |
-| **Game state** | The global state `S`, `newGame()`, and the seeded random numbers (`rnd()`) that only the bag may use. |
+| **Game state** | The global state `S`, `newGame()`, and the seeded random numbers (`rnd()`) that only the bag may use. `showTurn()` opens the right screen for whoever's turn it is. |
 | **Moves** | `doMove()` is the one way to change a game, for every player: it checks, shares (online), applies and ends the turn. `endGame()` settles the scores. |
 | **Computer's turn** | `startAi()` asks for a move, animates it and plays it. |
-| **Render** | `SCREENS` holds one function per full-screen page. The game itself is drawn by `renderGame()`. |
+| **Screens** | `SCREENS` holds one function per full-screen page, and `ICON` the icons. `render()` draws the current screen, and `openPage()` goes to a page outside a game. |
 | **Input** | Tappable things carry `data-a="name"`, which runs `ACT[name]`. |
-| **Game screen**, **Placing tiles** | Draws the board, rack, score preview and buttons. A word in the message is a link to its meaning (`setHint()`), shown over the game in a bottom sheet. The board is patched, not rebuilt, so a redraw can't interrupt a drag. |
+| **Game screen** | `renderGame()` draws the bars, board, rack, message, score preview and buttons. The board is patched, not rebuilt, so a redraw can't interrupt a drag. A word in the message is a link to its meaning (`setHint()`), shown over the game in a bottom sheet. |
+| **Placing tiles** | Putting tiles down, taking them back, and what the game's buttons do. |
 | **Try a word** | The Try it button's bottom sheet, drawn by `drawTry()`. What is being spelled is kept in `UI.word` and `UI.pick`, not in `S`. |
 | **Keyboard** | Arrow keys on the board and rack, and Escape. |
-| **Rival's move animation**, **Long-press tip**, **Drag and drop** | Flying tiles, the hold-for-info bubble (it also gives the last word’s meaning), and pointer handling. |
-| **Computer player** (several) | `aiMove()` finds every legal play and picks one to suit the level. The numbers that set each level's strength are at the top, with comments. It never looks at your rack or at the order of the bag. |
-| **Online play** | Room names, message checks, the saved online game (`makewordsOnline`), connecting and reconnecting, and the online screens. |
+| **Rival's move animation** | Tiles flying from the rival's bar to the board. |
+| **Long-press tip** | The hold-for-info bubble. It also gives the last word’s meaning. |
+| **Drag and drop** | Pointer handling for moving tiles between the rack and the board, and for sorting the rack. |
+| **Computer player** (6 sections) | `aiMove()` finds every legal play and picks one to suit the level. The numbers that set each level's strength are at the top, with comments. It never looks at your rack or at the order of the bag. |
+| **Online** (8 sections) | Room names, message checks, the saved online game (`makewordsOnline`), connecting and reconnecting, and the online screens. |
+| **Start up** | Loads the word list, then reopens the game that was being played or shows the menu. |
 
 ### Game state (`S`)
+
+The game:
 
 | Field | Meaning |
 | --- | --- |
@@ -97,11 +111,29 @@ The script is plain JavaScript (no framework), split into sections marked with `
 | `zeros` | Turns in a row without points. Six ends the game. |
 | `moves` | Every move so far. Online, this and the seed rebuild the whole game. |
 | `last`, `best` | The last word played, and the best scoring one. |
-| `put`, `sel`, `mode`, `dsel`, `ask`, `order`, `msg`, `hint` | The turn in progress: placed tiles, selected tile, swap or pass mode, tiles picked to swap, blank waiting for a letter, rack order on screen, feedback, and the suggested word. |
+| `log` | What just happened, as a sentence. |
+| `winner`, `end` | Set when the game is over. `winner` is -1 for a draw. `end` has the points left on each rack, and who went out. |
+
+The turn in progress:
+
+| Field | Meaning |
+| --- | --- |
+| `put` | Tiles placed on the board so far. |
+| `sel` | The selected rack tile. |
+| `mode`, `dsel` | `swap` or `pass` while that is being confirmed, and the tiles picked to swap. |
+| `ask` | The blank waiting for a letter, and its square. |
+| `order` | Each player's rack order on screen. |
+| `msg`, `hint` | Why something was refused, and the suggested word. |
+
+The screen:
+
+| Field | Meaning |
+| --- | --- |
 | `screen`, `prev` | The screen shown, and where Back returns to. |
-| `winner`, `end` | Set when the game is over. `winner` is -1 for a draw. |
 | `confirm` | The mode whose win stats *Reset* is asking about. |
-| `why`, `form`, `status`, `found`, `typed`, `err` | Used by the online screens. |
+| `why` | Why an online game is on hold or over (a key of `GONE`). |
+| `form`, `typed`, `err` | The room name form: `host` or `join`, what to show in the box, and what was wrong with it. |
+| `status`, `found` | The waiting page before an online game: its message, and whether the room has someone in it. |
 
 A tile is `{id, l}`. A blank has `l: '?'` until it is played; on the board it is `{id, l: 'K', blank: true}`.
 
@@ -112,7 +144,7 @@ A move is `{k:'play', tiles:[{id,pos,l,blank}]}`, `{k:'swap', ids:[…]}` or `{k
 About 154,000 words of 2 to 15 letters:
 
 - [ENABLE](https://github.com/dolph/enable), a public domain word list.
-- About 1,300 common words ENABLE lacks, including British and Canadian spellings, from [SCOWL](http://wordlist.aspell.net/) by way of the `wordlist-english` package. Its license is below.
+- About 1,300 common words ENABLE lacks, including British and Canadian spellings, from [SCOWL](http://wordlist.aspell.net/) by way of the `wordlist-english` package. Its license is at the [end of this page](#scowl-license).
 - A few short words players expect, such as QI and ZA.
 
 The list is meant to suit children from about 8 up. About 2,700 words were taken out: words about sex, sexuality and adult relationships, swearing, slurs, drugs, smoking and drunkenness, and graphic violence. Players, the computer and hints all use this same list.
@@ -127,12 +159,7 @@ The `<script id="dict">` line is base64 of a gzipped text. In the text, each wor
 
 - `node tools/words.js rare 6 8 400` lists the first 400 rare words of 6 to 8 letters.
 - `node tools/words.js remove < words.txt` takes words out, with the forms made from them (JO takes JOS). Use `remove try` first to see what would go. To undo it, use git.
-
-### SCOWL license
-
-> Copyright 2000-2016 by Kevin Atkinson
->
-> Permission to use, copy, modify, distribute and sell these word lists, the associated scripts, the output created from the scripts, and its documentation for any purpose is hereby granted without fee, provided that the above copyright notice appears in all copies and that both that copyright notice and this permission notice appear in supporting documentation. Kevin Atkinson makes no representations about the suitability of this array for any purpose. It is provided "as is" without express or implied warranty.
+- `node tools/words.js test` unpacks the list, packs it again and compares the two.
 
 ## Word meanings
 
@@ -156,3 +183,9 @@ To write more, repeat these steps. `meanings.txt` shows what is done, so you can
 2. `node tools/meanings.js add < new.txt` merges new lines in order and checks them.
 3. `node tools/meanings.js review` lists words that borrow a meaning. Give the wrong ones their own line. `review jump` starts the list at JUMP.
 4. `node tools/meanings.js pack`
+
+## SCOWL license
+
+> Copyright 2000-2016 by Kevin Atkinson
+>
+> Permission to use, copy, modify, distribute and sell these word lists, the associated scripts, the output created from the scripts, and its documentation for any purpose is hereby granted without fee, provided that the above copyright notice appears in all copies and that both that copyright notice and this permission notice appear in supporting documentation. Kevin Atkinson makes no representations about the suitability of this array for any purpose. It is provided "as is" without express or implied warranty.
