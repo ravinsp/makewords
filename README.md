@@ -10,6 +10,7 @@ Live page: https://ravinsp.github.io/makewords/
 - Every word made in a turn must be in the word list. If one isn't, the play is refused and the player tries again; there is no lost turn.
 - Using all 7 tiles in one turn earns 50 extra points. Blanks score 0.
 - The Hint button suggests a random word the player's tiles can spell. It doesn't check whether the word fits on the board.
+- The Shuffle button mixes the tiles on the rack. While tiles are on the board it becomes Clear, which takes them all back.
 - The Try it button lets a player spell a word with their own tiles, see whether it's in the word list, and read its meaning. It never changes the game, so it also works while the rival plays.
 - Swapping needs at least 7 tiles in the bag.
 - The game ends when the bag is empty and one player has no tiles left, or after six turns in a row without points. Players lose the points left on their rack, and a player who went out gains their rival's. If the scores are level, whoever led before that wins.
@@ -32,13 +33,13 @@ It needs a browser from 2023 or later (iOS 16.4+), because the word list is unpa
 
 "2 players, online" connects two browsers directly (WebRTC) with Trystero. Trystero finds the other player through free public Nostr relays, so there is no server to deploy and no API key.
 
-- **Host:** taps *Create a game* and types a room name (up to 8 letters or numbers), then tells their friend the name.
-- **Guest:** taps *Join game* and types the same room name.
+- **Host:** taps *Create a game* and types a room name (up to 8 letters or numbers), then tells their friend the name, or taps *Invite a friend* to share a link (*Copy invite link* where the browser can't share).
+- **Guest:** taps *Join a game* and types the same room name. The invite link (`#ROOM` at the end of the address) opens this page with the name filled in. If they have a saved online game, the menu opens instead, as that one must be finished or ended first.
 - **Sync:** the host picks a random seed. Both browsers fill the bag with that seed, so they hold the same game. After that, each side sends only its moves. Every move that arrives is checked against the rules before it is used.
 - **Dropped connections:** the game waits. Each phone rejoins the room by itself, the two compare how many moves they have, and the one behind catches up. A reload or a closed tab also resumes by itself within a day; after that, the game waits on the menu instead. A secret shared by the two players stops anyone else from taking a seat.
 - **Rematch:** either player can ask for one; the host deals it, and the first player alternates.
 - **Leaving:** *Save and exit* (*Cancel* while reconnecting to a resumed game) keeps an unfinished game, with no time limit (though a browser may clear the data of a site that isn't visited for a while). The rival sees a waiting page and can exit too. The *2 players, online* button on the menu then shows the room name and goes back to that game, which continues once both players return. To start another online game, finish or end the saved one first.
-- **Ending:** *End game for both players*, a small link, stops the game for good right away. If the rival is away at that moment they can't be told, so they keep waiting until they end it too.
+- **Ending:** *End game for both players*, a small link, stops the game for good. It asks for a second tap first. If the rival is away at that moment they can't be told, so they keep waiting until they end it too.
 
 Online play only works on a secure page: `https://` (like GitHub Pages) or `http://localhost`. To test on one computer, use two browser windows (one private) on localhost.
 
@@ -64,7 +65,7 @@ The script is plain JavaScript (no framework), split into sections marked with `
 ### Styles (`<style>`)
 
 - Color tokens on `:root`. Light mode only.
-- Mobile-first layout capped at 520px wide. From top to bottom: the rival's bar (name, tiles left, bag count, score) with the exit button, the board, your bar with the message in it, the rack, the buttons. On a phone on its side, the board is on the left and the rest beside it.
+- Mobile-first layout capped at 520px wide. From top to bottom: the scores (you, the bag count, your rival) with the exit button, the board, the message, the rack, the buttons. The score of whoever's turn it is is filled in. On taller screens the Play button gets its own row (`--tools`). On a phone on its side, the board is on the left and the rest beside it.
 - The board's size comes from one CSS variable for the square size, so letters and corners scale with it.
 - Square and tile states: `.tw` `.dw` `.tl` `.dl` (bonus squares), `.tile`, `.new` (placed this turn), `.last` (last word played), `.blank`.
 
@@ -84,13 +85,13 @@ In the order they appear in the file:
 | **Game state** | The global state `S`, `newGame()`, and the seeded random numbers (`rnd()`) that only the bag may use. `showTurn()` opens the right screen for whoever's turn it is. |
 | **Moves** | `doMove()` is the one way to change a game, for every player: it checks, shares (online), applies and ends the turn. `endGame()` settles the scores. |
 | **Computer's turn** | `startAi()` asks for a move, animates it and plays it. |
-| **Screens** | `SCREENS` holds one function per full-screen page, and `ICON` the icons. `render()` draws the current screen, and `openPage()` goes to a page outside a game. |
+| **Screens** | `SCREENS` holds one function per full-screen page, and `ICON` the icons. `card()` makes a menu button, `party()` is the confetti at the end of a game. `render()` draws the current screen, and `openPage()` goes to a page outside a game. |
 | **Input** | Tappable things carry `data-a="name"`, which runs `ACT[name]`. |
-| **Game screen** | `renderGame()` draws the bars, board, rack, message, score preview and buttons. The board is patched, not rebuilt, so a redraw can't interrupt a drag. A word in the message is a link to its meaning (`setHint()`), shown over the game in a bottom sheet. |
+| **Game screen** | `renderGame()` draws the scores, board, rack, message, score preview and buttons. The board is patched, not rebuilt, so a redraw can't interrupt a drag. A word in the message is a link to its meaning (`setHint()`), shown over the game in a bottom sheet. |
 | **Placing tiles** | Putting tiles down, taking them back, and what the game's buttons do. |
 | **Try a word** | The Try it button's bottom sheet, drawn by `drawTry()`. What is being spelled is kept in `UI.word` and `UI.pick`, not in `S`. |
 | **Keyboard** | Arrow keys on the board and rack, and Escape. |
-| **Rival's move animation** | Tiles flying from the rival's bar to the board. |
+| **Rival's move animation** | Tiles flying from the rival's score to the board. `popScore()`, in Game screen, then shows the points. |
 | **Long-press tip** | The hold-for-info bubble. It also gives the last word’s meaning. |
 | **Drag and drop** | Pointer handling for moving tiles between the rack and the board, and for sorting the rack. |
 | **Computer player** (6 sections) | `aiMove()` finds every legal play and picks one to suit the level. The numbers that set each level's strength are at the top, with comments. It never looks at your rack or at the order of the bag. |
@@ -130,7 +131,7 @@ The screen:
 | Field | Meaning |
 | --- | --- |
 | `screen`, `prev` | The screen shown, and where Back returns to. |
-| `confirm` | The mode whose win stats *Reset* is asking about. |
+| `confirm` | What a second tap will do: a mode whose win stats to reset, or `end` to end the game. |
 | `why` | Why an online game is on hold or over (a key of `GONE`). |
 | `form`, `typed`, `err` | The room name form: `host` or `join`, what to show in the box, and what was wrong with it. |
 | `status`, `found` | The waiting page before an online game: its message, and whether the room has someone in it. |
