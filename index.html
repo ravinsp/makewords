@@ -93,9 +93,18 @@ body:has(.game){overscroll-behavior:none}
 .row.mine{margin:8px 0 0}
 .bar{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:36px;border-radius:10px;padding:0 12px;font-weight:700;font-size:16px;line-height:1.1}
 .bar.mine{gap:6px;padding:0 9px}
-.bar>span{order:1;margin:0 2px 0 auto;font-weight:500;white-space:nowrap} /* next to the score, but lighter: “Player1” ends in a number too */
-.bar>b{order:1;font-size:26px;font-weight:800}
+.bar>span{order:1;margin:0 2px 0 auto;font-weight:500;white-space:nowrap} /* lighter than the score: “Player1” ends in a number too */
+.bar>b{order:2;font-size:26px;font-weight:800}
 .bar>small{order:-1;white-space:nowrap;font-size:13px;font-weight:500;color:var(--muted)}
+.bar:not(.mine)>small{font-size:14px} /* the bag counter */
+.bar>em{order:1;margin-left:-5px;white-space:nowrap;font-size:14px;font-style:normal;font-weight:500;color:var(--muted)} /* the rival’s tiles left */
+.bar.turn>em{color:var(--ink)}
+/* Too narrow for one line: the bag counter goes below */
+.row:not(.mine){container-type:inline-size}
+@container (max-width:320px){
+.bar:not(.mine){height:54px;display:grid;grid-template:"name tiles score" 28px "bag bag bag" 18px/1fr auto auto;align-content:center;gap:0 7px;padding:0 8px}
+.bar:not(.mine)>span{grid-area:name}.bar:not(.mine)>b{grid-area:score}.bar>em{grid-area:tiles}.bar:not(.mine)>small{grid-area:bag;justify-self:end}
+}
 /* Whose turn: a tinted row. No white box or outline, or it looks like a text field. */
 .bar.turn{background:color-mix(in srgb,var(--accent) 20%,var(--bg))}
 .bar.turn>small{color:var(--ink)}
@@ -684,7 +693,7 @@ function setOrder(ids){
 const abc=act=>`<div class="abc">${[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l=>`<button data-a="${act}" data-l="${l}">${l}</button>`).join('')}</div>`; // letters for a blank
 function buildGame(app){
   const bar=(c,msg,side)=>`<div class="row ${c}"><div class="bar ${c}"><span></span><small></small><b></b>${msg}</div>${side}</div>`;
-  app.innerHTML=`<div class="game">${bar('','',`<button class="ghost qbtn" data-a="quit" aria-label="Exit game"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`)}<div class="board" role="group" aria-label="Board">${Array.from(BONUS,(_,p)=>`<div class="cell" data-a="cell" data-p="${p}"></div>`).join('')}<span class="lastbox" hidden></span><div class="over"><span class="drop" hidden></span><span class="badge" hidden></span></div></div>
+  app.innerHTML=`<div class="game">${bar('','<em role="img"></em>',`<button class="ghost qbtn" data-a="quit" aria-label="Exit game"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`)}<div class="board" role="group" aria-label="Board">${Array.from(BONUS,(_,p)=>`<div class="cell" data-a="cell" data-p="${p}"></div>`).join('')}<span class="lastbox" hidden></span><div class="over"><span class="drop" hidden></span><span class="badge" hidden></span></div></div>
   ${bar('mine','<div class="hint" role="status" aria-live="polite"><small></small><span></span></div>','')}<div class="rack" role="group" aria-label="Your tiles">${'<div class="rs"></div>'.repeat(RACK)}</div><div class="actions"></div>
   <div class="ask" data-a="noLetter" hidden><div class="sheet" data-a="none" role="dialog" aria-modal="true" aria-label="Pick a letter for the blank" tabindex="-1"><h2>Pick a letter for the blank</h2>${abc('letter')}<button class="ghost" data-a="noLetter">Cancel</button></div></div>
   <div class="ask mean" data-a="noMeaning" hidden><div class="sheet" data-a="none" role="dialog" aria-modal="true" aria-label="Word meaning" tabindex="-1"><h2></h2><p></p><button data-a="noMeaning">Got it</button></div></div>
@@ -721,6 +730,7 @@ function renderGame(app){
     const i=k?v:1-v,turn=S.cur===i,[n,s,b]=el.children;
     el.classList.toggle('turn',turn);setText(n,P(i));setText(b,S.pl[i].score);
     setText(s,k?(turn?'Your turn':''):`${S.bag.length} in bag`);
+    if(!k){const t=el.lastChild,c=plural(S.pl[i].rack.length,'tile');setText(t,`(${c})`);t.setAttribute('aria-label',c+' left')}
   });
 
   // Board
@@ -802,7 +812,7 @@ function fitHint(){
   UI.fit=key;
   for(const tight of [false,true]){
     bar.classList.toggle('tight',tight);
-    for(let px=h.classList.contains('log')?13:15;px>=11.5;px-=.5){
+    for(let px=h.classList.contains('log')?14:15;px>=11.5;px-=.5){
       h.style.fontSize=px+'px';
       const [a,b]=h.children;
       if(a.offsetHeight+b.offsetHeight<=h.clientHeight-4&&h.scrollWidth<=h.clientWidth)return;

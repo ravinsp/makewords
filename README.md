@@ -59,7 +59,7 @@ The script is plain JavaScript (no framework), split into sections marked with `
 ### Styles (`<style>`)
 
 - Color tokens on `:root`. Light mode only.
-- Mobile-first layout capped at 520px wide: rival's score with the bag count and the exit button, board, your score with the message in the middle, rack, buttons.
+- Mobile-first layout capped at 520px wide: rival's tiles left and score with the bag count and the exit button, board, your score with the message in the middle, rack, buttons.
 - The board's size comes from one CSS variable for the square size, so letters and corners scale with it.
 - Square and tile states: `.tw` `.dw` `.tl` `.dl` (bonus squares), `.tile`, `.new` (placed this turn), `.last` (last word played), `.blank`.
 
