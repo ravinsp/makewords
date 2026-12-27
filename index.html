@@ -73,6 +73,7 @@ button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--glow);outl
 .overlay .stats p{margin:8px auto 12px;font-size:15px}
 .overlay .stats p:last-child{margin-bottom:0}
 .overlay .stats button{min-width:0;width:100%;margin:0;padding:8px}
+.overlay button.quiet{background:none;color:var(--red);font-size:15px;text-decoration:underline;text-underline-offset:3px;margin-top:18px}
 .overlay button.warn{background:var(--red);border-color:var(--red);color:#fff}
 .word{display:flex;justify-content:center;gap:4px}
 .word .rt{--t:var(--bt,40px);outline:1px solid var(--line)} /* outline: white tiles on a white panel */
@@ -399,27 +400,34 @@ function statsCard(mode,st){
 }
 
 // ---- Saved game ----
-// Games on this device are saved after every change and resume when the page opens again.
+// Games on this device are saved after every change, one per mode, so each mode resumes on its own.
+// out = the player exited: it waits on the menu. Otherwise it reopens with the page.
 // Online games are saved separately (see Online play), because the rival has to come back too.
-const SAVE_KEY='makewordsGame',SAVE_VER=1;
-function saveGame(){
+const SAVE_KEY={ai:'makewordsGameAi',duo:'makewordsGameDuo'},SAVE_VER=1;
+function saveGame(out=false){
   if(!S||!S.pl)return;
   if(S.online)return netSave();
-  if(S.screen==='win')return clearGame(); // finished games don't resume
-  const g={v:SAVE_VER};
+  if(S.screen==='win')return clearGame(statMode()); // finished games don't resume
+  const g={v:SAVE_VER,out};
   for(const k of ['ai','level','bag','board','pl','cur','turn','first','zeros','last','best','log'])g[k]=S[k];
-  try{localStorage.setItem(SAVE_KEY,JSON.stringify(g))}catch(e){}
+  try{localStorage.setItem(SAVE_KEY[statMode()],JSON.stringify(g))}catch(e){}
 }
-function clearGame(){try{localStorage.removeItem(SAVE_KEY)}catch(e){}}
-function loadGame(){
+function clearGame(mode){try{localStorage.removeItem(SAVE_KEY[mode])}catch(e){}}
+function loadGame(mode){
   try{
-    const g=JSON.parse(localStorage.getItem(SAVE_KEY)),A=Array.isArray;
+    const g=JSON.parse(localStorage.getItem(SAVE_KEY[mode])),A=Array.isArray,tiles=a=>a.every(t=>t&&Object.hasOwn(LETTERS,t.l));
     // Check the shape so a damaged save is dropped instead of breaking the game later
-    const good=g&&g.v===SAVE_VER&&(g.cur===0||g.cur===1)&&A(g.bag)&&A(g.board)&&g.board.length===SIZE*SIZE&&A(g.pl)&&g.pl.length===2&&g.pl.every(p=>p&&A(p.rack)&&Number.isFinite(p.score));
+    const good=g&&g.v===SAVE_VER&&g.ai===(mode==='ai')&&Object.hasOwn(LEVELS,g.level)&&(g.cur===0||g.cur===1)&&A(g.bag)&&A(g.board)&&g.board.length===SIZE*SIZE&&A(g.pl)&&g.pl.length===2&&g.pl.every(p=>p&&A(p.rack)&&tiles(p.rack)&&Number.isFinite(p.score))&&tiles(g.bag)&&tiles(g.board.filter(t=>t!==null));
     return good?g:null;
   }catch(e){return null}
 }
-function resumeGame(g){
+// Returns false if there's nothing to resume. A broken save is dropped, so it can't block the mode.
+function resumeGame(mode){
+  const g=loadGame(mode);
+  if(g)try{openGame(g);return true}catch(e){console.error(e);clearGame(mode)}
+  return false;
+}
+function openGame(g){
   S={...blankGame(),...g,online:false};
   // vs computer: back to whoever's turn it was. 2 players: the pass screen, so racks stay hidden.
   S.screen=g.ai?(g.cur===1?'ai':'play'):'pass';
@@ -569,10 +577,14 @@ const ICON={
 // Big tile, used for the logo, the rack and the best word
 const bigTile=(l,cls='',pts=LETTERS[l][0])=>`<div class="rt ${cls} ${pts>9?'ten':''}">${l==='?'?'':l}${pts?`<sub>${pts}</sub>`:''}</div>`;
 // Each screen is a function that returns HTML. The game itself ('play' and 'ai') is drawn by renderGame().
+// Exiting for now is the usual choice, so it gets the big button. Ending is a small link.
+const exitBtn=(t='Save and exit')=>`<button data-a="menu">${t}</button>`;
+const endLink=()=>`<button class="quiet" data-a="end">${NET.on?'End game for both players':'End game'}</button>`;
+const saved=t=>t?`<small>Resume ${t}</small>`:''; // under a mode's name on the menu
 const SCREENS={
-  start:()=>`<div class="overlay"><div class="logo">${[...'WORD'].map(l=>bigTile(l)).join('')}${bigTile('S','new')}</div><h1>Makewords</h1><p>Build words, stack up points, and outspell your rival.</p>
-    <button class="mode" data-a="level">${ICON.robot}1 player vs computer</button><button class="mode" data-a="start2">${ICON.phone}2 players, one phone</button><button class="mode online" data-a="online">${ICON.globe}2 players, online</button>
-    <div class="pair"><button class="ghost" data-a="stats">Stats</button><button class="ghost" data-a="rules">Help</button></div></div>`,
+  start:()=>{const ai=loadGame('ai'),duo=loadGame('duo'),net=netParked();return `<div class="overlay"><div class="logo">${[...'WORD'].map(l=>bigTile(l)).join('')}${bigTile('S','new')}</div><h1>Makewords</h1><p>Build words, stack up points, and outspell your rival.</p>
+    <button class="mode" data-a="level">${ICON.robot}1 player vs computer${saved(ai&&LEVELS[ai.level][0].toLowerCase()+' game')}</button><button class="mode" data-a="start2">${ICON.phone}2 players, one phone${saved(duo&&'game')}</button><button class="mode online" data-a="online">${ICON.globe}2 players, online${saved(net&&'room '+net.code)}</button>
+    <div class="pair"><button class="ghost" data-a="stats">Stats</button><button class="ghost" data-a="rules">Help</button></div></div>`},
   level:()=>`<div class="overlay"><h1>How tough?</h1><p>Pick how well the computer plays.</p>${Object.entries(LEVELS).map(([k,[n,t]])=>`<button data-a="start1" data-l="${k}">${n}<small>${t}</small></button>`).join('')}<button class="ghost" data-a="menu">Back</button></div>`,
   rules:()=>`<div class="overlay top"><h1>How to play</h1><p>Highest score when the tiles run out wins.</p>
     <ul class="legend"><li><i class="dl">DL</i>Double letter</li><li><i class="tl">TL</i>Triple letter</li><li><i class="dw">DW</i>Double word</li><li><i class="tw">TW</i>Triple word</li></ul>
@@ -587,7 +599,7 @@ const SCREENS={
     <li>The game ends when the bag is empty and a player has no tiles left, or after six turns in a row without points. You lose the points left on your rack. If your rival went out, they gain them.</li></ol>
     <button data-a="back">Got it</button></div>`,
   stats:()=>{const st=loadStats();return `<div class="overlay top"><h1>Win stats</h1>${statsCard('ai',st)}${statsCard('duo',st)}${statsCard('net',st)}<button data-a="menu">Back</button></div>`},
-  quit:()=>`<div class="overlay"><h1>Exit game?</h1><p>${S.online?'You’ll leave the online game, and it won’t count in the win stats.':'This game will end and won’t count in the win stats.'}</p><button data-a="back">Keep playing</button><button class="ghost" data-a="rules">How to play</button><button class="warn" data-a="menu">Exit to main menu</button></div>`,
+  quit:()=>`<div class="overlay"><h1>Exit for now?</h1><p>Your game will be saved. Resume it later from the main menu.</p>${exitBtn()}<button class="ghost" data-a="back">Keep playing</button><button class="ghost" data-a="rules">How to play</button>${endLink()}</div>`,
   pass:()=>`<div class="overlay"><p class="log">${S.log}</p><h1>Pass to ${P(S.cur)}</h1><p>Hand the phone over. Keep your tiles hidden.</p><div class="stats score">${S.pl.map((p,i)=>`<div><b>${p.score}</b><span>${P(i)}</span></div>`).join('')}</div><button data-a="reveal">I’m ${P(S.cur)}, show my tiles</button><button class="ghost" data-a="quit">Exit game</button></div>`,
   win:()=>{
     const w=S.winner,mode=statMode(),st=loadStats()[mode],n=MODES[mode].n,v=S.ai||S.online?view():0,b=S.best;
@@ -610,15 +622,17 @@ function render(){
 // ---- Input ----
 // Buttons and tappable things carry data-a="name"; ACT[name](element) handles the tap.
 const ACT={
-  level(){S={screen:'level'};render()},
+  // A mode's saved game comes first: a new one can only start once it's finished or ended
+  level(){if(resumeGame('ai'))return;S={screen:'level'};render()},
   start1(t){newGame({ai:true,level:t.dataset.l})},
-  start2(){newGame()},
+  start2(){if(!resumeGame('duo'))newGame()},
   again(){if(S.online)return netAgain();newGame({ai:S.ai,level:S.level,first:1-S.first})}, // whoever went second goes first
-  menu(){netLeave();clearGame();clearFx();S={screen:'start'};render()},
+  menu(){netExit();saveGame(true);clearFx();S={screen:'start'};render()},
   stats(){S={screen:'stats'};render()},
   reset(t){const m=t.dataset.m;if(S.confirm===m){resetStats(m);S.confirm=null}else S.confirm=m;render()},
   rules(){S.prev=S.screen==='quit'?S.prev:S.screen;S.screen='rules';render()},
   quit(){S.prev=S.screen;S.screen='quit';render()},
+  end(){if(NET.on)netLeave();else clearGame(statMode());clearFx();S={screen:'start'};render()},
   back(){S.screen=S.prev||'start';render()},
   reveal(){S.screen='play';render()},
 };
@@ -630,14 +644,13 @@ document.addEventListener('keydown',e=>{
 
 // ---- Start up ----
 // Runs once the whole page is read, because the word list sits at the end of the file.
-// Resume a saved game if there is one; a broken save is dropped and the menu shows instead.
+// Reopen the game that was being played, if any. Games the player exited wait on the menu.
 document.addEventListener('DOMContentLoaded',()=>{
   DICT.ready=loadDict().catch(e=>{console.error(e);DICT.failed=true});
   DICT.ready.then(()=>{if(S&&S.pl)render();setTimeout(()=>loadMeanings().then(()=>{if(boardShown()){drawHint(S.screen==='play');drawTry()}}),1000)}); // meanings can wait
-  if(netResume())return;
-  const g=loadGame();
-  if(g)try{return resumeGame(g)}catch(e){console.error(e)}
-  clearGame();S={screen:'start'};render();
+  if(!netParked()&&netResume())return; // a parked game waits on the menu instead
+  for(const mode in SAVE_KEY){const g=loadGame(mode);if(g&&!g.out&&resumeGame(mode))return}
+  S={screen:'start'};render();
 });
 
 // ---- Game screen ----
@@ -1608,10 +1621,13 @@ const TAB=Math.random().toString(36).slice(2); // tells our save from one made b
 function readNet(){try{return JSON.parse(localStorage.getItem(NET_KEY))}catch(e){return null}}
 function loadNet(){
   const g=readNet();
-  if(!g||g.v!==1||!(Date.now()-g.at<NET_DAY)||typeof g.host!=='boolean'||!isSeed(g.seed)||!isInt(g.first,0,1)||!isHex(g.key,32))return null;
+  if(!g||g.v!==2||typeof g.host!=='boolean'||!isSeed(g.seed)||!isInt(g.first,0,1)||!isHex(g.key,32))return null;
   const moves=cleanMoves(g.moves),code=cleanRoom(g.code);
   return moves&&code&&code===g.code?{...g,moves}:null;
 }
+// A saved game to offer on the menu, or null: one the player exited, or one left alone for a day.
+// Any other saved game reopens by itself.
+function netParked(){const g=loadNet();return g&&(g.out||!(Date.now()-g.at<NET_DAY))?g:null}
 function clearNet(){
   NET.saved='';
   const g=readNet();
@@ -1623,7 +1639,7 @@ function netSave(){
   if(S.end)return clearNet(); // finished games don't resume
   const sig=S.gid+':'+S.moves.length;
   if(sig===NET.saved)return; // called on every redraw; only a new move needs saving
-  try{localStorage.setItem(NET_KEY,JSON.stringify({v:1,at:Date.now(),tab:TAB,code:NET.code,host:NET.host,seed:S.gid,first:S.first,key:NET.key,moves:S.moves}));NET.saved=sig}catch(e){}
+  try{localStorage.setItem(NET_KEY,JSON.stringify({v:2,at:Date.now(),tab:TAB,code:NET.code,host:NET.host,seed:S.gid,first:S.first,key:NET.key,moves:S.moves}));NET.saved=sig}catch(e){}
 }
 // Replay a move list from the start. Returns false if a move doesn't fit.
 function rebuild(seed,first,moves){
@@ -1634,12 +1650,12 @@ function rebuild(seed,first,moves){
     return true;
   }finally{NET.mute=false}
 }
-// Called at start-up. Returns true if an online game takes over the screen.
+// Called at start-up and from the menu. Returns true if an online game takes over the screen.
 function netResume(){
   const g=loadNet();
   if(!g||!isSecureContext){try{localStorage.removeItem(NET_KEY)}catch(e){}return false}
   Object.assign(NET,newNet(),{on:true,code:g.code,host:g.host,key:g.key,ack:true,back:true});
-  try{localStorage.setItem(NET_KEY,JSON.stringify({...g,tab:TAB}))}catch(e){} // the save is this tab's now
+  try{localStorage.setItem(NET_KEY,JSON.stringify({...g,at:Date.now(),tab:TAB,out:false}))}catch(e){} // the save is this tab's now
   const s=S={screen:'gone',why:'back'};render();
   (async()=>{
     await DICT.ready;
@@ -1675,10 +1691,19 @@ function netClose(){
   if(NET.room)NET.left=NET.room.leave();
   Object.assign(NET,newNet());
 }
-// Leave for good: the rival is told, and the save goes
+// End the game for both: the rival is told, and the save goes
 function netLeave(){tx({k:'bye'});netClose();clearNet()}
+// Exit to the menu. An unfinished game is kept, and to the rival we just look disconnected.
+function netExit(){
+  if(S.end)tx({k:'bye'});
+  else if(NET.key){
+    const g=readNet();
+    if(g&&g.tab===TAB)try{localStorage.setItem(NET_KEY,JSON.stringify({...g,out:true}))}catch(e){}
+  }
+  netClose();
+}
 function netOpen(code,host){
-  netLeave();
+  netClose();
   Object.assign(NET,{on:true,code,host});
   S={screen:'lobby',status:'Connecting…'};render();
   // Trystero needs the browser's crypto API (https:// pages and localhost only)
@@ -1792,7 +1817,7 @@ function canStart(id,s){
   return id===NET.peer||(!NET.peer&&netState()!=='game');
 }
 function roomTaken(){
-  netLeave();
+  netClose();
   S={screen:'online',form:'host',err:'Someone else is using this room name. Try another name.'};render();
 }
 
@@ -1911,8 +1936,8 @@ const GOT={
 
 // ---- Online: screens ----
 const GONE={
-  wait:['Rival disconnected','Waiting for them to come back… Keep this page open. Your game is safe.'],
-  back:['Welcome back','Reconnecting to your rival… Your game is safe.'],
+  wait:['Rival is away','Waiting for them to come back… Your game is saved, so you can also exit and resume it later.'],
+  back:['Welcome back','Reconnecting to your rival… If they left too, ask them to resume the game.'],
   bye:['Rival left','Your rival left the game. If they come back to the same room, a new game starts.'],
   bad:['Game stopped','The two phones no longer agree on this game, so it can’t go on. Reload the page on both, then start a new one.'],
   dict:['Game stopped','The word list didn’t load on this device. Try a newer browser.'],
@@ -1932,12 +1957,13 @@ Object.assign(SCREENS,{
     <button class="ghost" data-a="menu">Cancel</button></div>`,
   gone(){
     const [h,t]=GONE[S.why]||GONE.bye;
-    return `<div class="overlay"><h1>${h}</h1><p aria-live="polite">${t}</p>${waiting()?'<button class="ghost" data-a="menu">Exit game</button>':'<button data-a="menu">Main menu</button>'}</div>`;
+    return `<div class="overlay"><h1>${h}</h1><p aria-live="polite">${t}</p>${waiting()?exitBtn(S.why==='back'?'Cancel':undefined)+endLink():'<button data-a="menu">Main menu</button>'}</div>`;
   },
 });
 const pickForm=form=>{S={screen:'online',form};render();$('#code').focus()};
 Object.assign(ACT,{
-  online(){S={screen:'online'};render()},
+  // A saved game comes first: a new one can only start once it's finished or ended
+  online(){if(netParked()&&netResume())return;S={screen:'online'};render()},
   host(){pickForm('host')},
   join(){pickForm('join')},
   go(){

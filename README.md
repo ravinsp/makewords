@@ -35,9 +35,10 @@ It needs a browser from 2023 or later (iOS 16.4+), because the word list is unpa
 - **Host:** taps *Create a game* and types a room name (up to 8 letters or numbers), then tells their friend the name.
 - **Guest:** taps *Join game* and types the same room name.
 - **Sync:** the host picks a random seed. Both browsers fill the bag with that seed, so they hold the same game. After that, each side sends only its moves. Every move that arrives is checked against the rules before it is used.
-- **Dropped connections:** the game waits. Each phone rejoins the room by itself, the two compare how many moves they have, and the one behind catches up. A reload or a closed tab also resumes, for up to a day. A secret shared by the two players stops anyone else from taking a seat.
+- **Dropped connections:** the game waits. Each phone rejoins the room by itself, the two compare how many moves they have, and the one behind catches up. A reload or a closed tab also resumes by itself within a day; after that, the game waits on the menu instead. A secret shared by the two players stops anyone else from taking a seat.
 - **Rematch:** either player can ask for one; the host deals it, and the first player alternates.
-- **Leaving:** exiting to the main menu ends the game for both players.
+- **Leaving:** *Save and exit* (*Cancel* while reconnecting to a resumed game) keeps an unfinished game, with no time limit (though a browser may clear the data of a site that isn't visited for a while). The rival sees a waiting page and can exit too. The *2 players, online* button on the menu then shows the room name and goes back to that game, which continues once both players return. To start another online game, finish or end the saved one first.
+- **Ending:** *End game for both players*, a small link, stops the game for good right away. If the rival is away at that moment they can't be told, so they keep waiting until they end it too.
 
 Online play only works on a secure page: `https://` (like GitHub Pages) or `http://localhost`. To test on one computer, use two browser windows (one private) on localhost.
 
@@ -71,7 +72,7 @@ The script is plain JavaScript (no framework), split into sections marked with `
 | **Word meanings** | Unpacked a second after start-up. `meaningOf()` gives a word’s meaning, or null. `baseWords()` is the endings rule (JUMPED: JUMP). |
 | **Rules** | `checkPlay(board, tiles)` checks a play and returns its words and score without changing anything. |
 | **Win stats** | Win counts per mode, in `localStorage` under `makewordsStats`. Draws aren't counted. |
-| **Saved game** | Games on this device are saved under `makewordsGame` on every `render()` and resume when the page opens again. |
+| **Saved game** | Games on this device are saved on every `render()`, one per mode (`makewordsGameAi`, `makewordsGameDuo`). A game left open reopens with the page. After *Save and exit* (`out`), its button on the menu resumes it. A mode's new game can only start once its saved one is finished or ended. |
 | **Game state** | The global state `S`, `newGame()`, and the seeded random numbers (`rnd()`) that only the bag may use. |
 | **Moves** | `doMove()` is the one way to change a game, for every player: it checks, shares (online), applies and ends the turn. `endGame()` settles the scores. |
 | **Computer's turn** | `startAi()` asks for a move, animates it and plays it. |
@@ -99,6 +100,7 @@ The script is plain JavaScript (no framework), split into sections marked with `
 | `put`, `sel`, `mode`, `dsel`, `ask`, `order`, `msg`, `hint` | The turn in progress: placed tiles, selected tile, swap or pass mode, tiles picked to swap, blank waiting for a letter, rack order on screen, feedback, and the suggested word. |
 | `screen`, `prev` | The screen shown, and where Back returns to. |
 | `winner`, `end` | Set when the game is over. `winner` is -1 for a draw. |
+| `confirm` | The mode whose win stats *Reset* is asking about. |
 | `why`, `form`, `status`, `found`, `typed`, `err` | Used by the online screens. |
 
 A tile is `{id, l}`. A blank has `l: '?'` until it is played; on the board it is `{id, l: 'K', blank: true}`.

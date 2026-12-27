@@ -54,7 +54,7 @@ There is no test suite in the repo. Check changes in a browser at phone size wit
 - **After every `await`, check that the game is still the same** (`S===g`) before touching it. The player may have left.
 - **The board is patched, not rebuilt.** Replacing its elements would kill a drag in progress.
 - **Messages from the online rival aren't trusted.** They go through `cleanMsg()`, and nothing from them reaches `innerHTML` unchecked.
-- **A reload must not send `bye`.** Only a deliberate exit ends an online game.
+- **A reload or an exit to the menu must not send `bye`.** Only End game ends an unfinished online game (`netLeave()`). Exiting keeps it to resume later (`netExit()`).
 - **Changing the saved data?** Raise `SAVE_VER` (local games) or the `v` in `netSave()` and `loadNet()` (online games).
 - **No app versions.** Assume everyone is on the latest version. Don’t change `APP_ID` or add code to support older versions when the rules, the word list or the online messages change.
 - **The computer plays fair.** It must not look at the rival's rack or the order of the bag.
